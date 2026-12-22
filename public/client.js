@@ -262,10 +262,11 @@ function makeCharacter(data) {
       }
       if (this.weaponMesh) {
         const kick = this.recoil > 0 ? Math.sin(this.recoil*Math.PI)*.34 : 0;
-        this.weaponMesh.rotation.x = this.weaponMesh.userData.baseRotation - kick;
+        this.weaponMesh.rotation.x = this.weaponMesh.userData.baseRotation + kick;
         this.recoil = Math.max(0,this.recoil-.11);
       } else if (this.recoil > 0) {
-        arms[1].rotation.x = -1.35;
+        // Positive X rotation swings the fist toward the avatar's local -Z front.
+        arms[1].rotation.x = 1.2;
         arms[1].rotation.z = -.18;
         this.recoil = Math.max(0,this.recoil-.16);
       }
@@ -280,18 +281,35 @@ function makeHouse(h) {
   const wallMat = new THREE.MeshStandardMaterial({color:h.wall||'#b7a187',roughness:.94});
   const roofMat = new THREE.MeshStandardMaterial({color:h.roof||'#514139',roughness:.9});
   const woodMat = new THREE.MeshStandardMaterial({color:'#493327',roughness:.9});
-  box(g,wallMat,[h.width,6,h.depth],[0,3,0]);
-  const roofA=box(g,roofMat,[h.width*.62,.6,h.depth+1.5],[-h.width*.22,6.12,0]); roofA.rotation.z=-.38;
-  const roofB=box(g,roofMat,[h.width*.62,.6,h.depth+1.5],[h.width*.22,6.12,0]); roofB.rotation.z=.38;
-  box(g,woodMat,[2.1,3.8,.22],[0,1.9,-h.depth/2-.12]);
-  const windowMat=new THREE.MeshStandardMaterial({color:'#83a3a6',emissive:'#30464a',roughness:.2});
-  for(const x of [-h.width*.3,h.width*.3]){
-    box(g,windowMat,[2.2,1.65,.12],[x,3.7,-h.depth/2-.15]);
-    box(g,woodMat,[2.5,.12,.18],[x,3.7,-h.depth/2-.24]);
-    box(g,woodMat,[.12,1.8,.18],[x,3.7,-h.depth/2-.24]);
+  const trimMat = new THREE.MeshStandardMaterial({color:'#6b4a32',roughness:.82});
+  const glassMat = new THREE.MeshStandardMaterial({color:'#83a3a6',emissive:'#30464a',roughness:.2,metalness:.1});
+  const w=h.width,d=h.depth,t=h.wallThickness||.75,door=Math.min(w-2,h.doorWidth||3.4);
+  const halfW=w/2,halfD=d/2,segment=(w-door)/2;
+  // Floor and four separate walls: the front has a real, walk-through doorway.
+  box(g,trimMat,[w-.7,.22,d-.7],[0,.05,0]);
+  box(g,wallMat,[t,6,d],[ -halfW,3,0]);
+  box(g,wallMat,[t,6,d],[ halfW,3,0]);
+  box(g,wallMat,[w,6,t],[0,3,halfD]);
+  box(g,wallMat,[segment,6,t],[-(door/2+segment/2),3,-halfD]);
+  box(g,wallMat,[segment,6,t],[(door/2+segment/2),3,-halfD]);
+  // Door header and timber frame.
+  box(g,wallMat,[door,1.35,t],[0,5.33,-halfD]);
+  for(const x of [-door/2,door/2])box(g,trimMat,[.18,4.7,.2],[x,2.35,-halfD-.06]);
+  box(g,trimMat,[door+.18,.18,.2],[0,4.72,-halfD-.06]);
+  // Windows on the side walls and visible interior trim.
+  for(const side of [-1,1]){
+    const pane=box(g,glassMat,[.08,1.6,2.1],[side*(halfW-t/2),3.7,.45]);
+    box(g,trimMat,[.13,.12,2.3],[side*(halfW-t/2),3.7,.45]);
+    box(g,trimMat,[.13,1.8,.12],[side*(halfW-t/2),3.7,-.58]);
+    box(g,trimMat,[.13,1.8,.12],[side*(halfW-t/2),3.7,1.48]);
   }
-  const chimney=box(g,woodMat,[1.3,3,1.3],[h.width*.25,7.3,h.depth*.15]);
-  g.position.set(h.x,0,h.z); scene.add(g); buildingMeshes.set(h.id,g);
+  // Two-piece pitched roof with visible eaves.
+  const roofA=box(g,roofMat,[w*.62,.65,d+1.5],[-w*.22,6.12,0]);roofA.rotation.z=-.38;
+  const roofB=box(g,roofMat,[w*.62,.65,d+1.5],[w*.22,6.12,0]);roofB.rotation.z=.38;
+  box(g,trimMat,[1.25,2.9,1.25],[w*.25,7.25,d*.16]);
+  // A warm light makes the interior and its loot readable from the doorway.
+  const lamp=new THREE.PointLight('#f0c77b',.65,13);lamp.position.set(0,4,0);g.add(lamp);
+  g.position.set(h.x,0,h.z);scene.add(g);buildingMeshes.set(h.id,g);
 }
 function makeChest(c) {
   const g=new THREE.Group();
@@ -358,18 +376,34 @@ function createHelicopter(p) {
 function metalLike(){return new THREE.MeshStandardMaterial({color:'#b7c0c3',metalness:.8,roughness:.2});}
 function createZoneVisual() {
   const group=new THREE.Group();
-  const wall=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,96,1,true),new THREE.MeshBasicMaterial({color:'#66c9ff',transparent:true,opacity:.12,side:THREE.DoubleSide,depthWrite:false}));
-  wall.position.y=14; group.add(wall);
-  const ringMat=new THREE.MeshBasicMaterial({color:'#64caff',transparent:true,opacity:.95});
-  const ring=new THREE.Mesh(new THREE.TorusGeometry(1,.012,8,128),ringMat); ring.rotation.x=Math.PI/2; ring.position.y=.28; group.add(ring);
-  const top=new THREE.Mesh(new THREE.TorusGeometry(1,.02,8,128),new THREE.MeshBasicMaterial({color:'#b9eaff',transparent:true,opacity:.75})); top.rotation.x=Math.PI/2; top.position.y=28; group.add(top);
+  const wall=new THREE.Mesh(
+    new THREE.CylinderGeometry(1,1,1,160,1,true),
+    new THREE.MeshBasicMaterial({color:'#20bfff',transparent:true,opacity:.24,side:THREE.DoubleSide,depthWrite:false})
+  );
+  wall.position.y=28;group.add(wall);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(1,.028,8,192),new THREE.MeshBasicMaterial({color:'#49d8ff',transparent:true,opacity:1}));
+  ring.rotation.x=Math.PI/2;ring.position.y=.35;group.add(ring);
+  const top=new THREE.Mesh(new THREE.TorusGeometry(1,.035,8,192),new THREE.MeshBasicMaterial({color:'#d2f7ff',transparent:true,opacity:.98}));
+  top.rotation.x=Math.PI/2;top.position.y=56;group.add(top);
+  const middle=new THREE.Mesh(new THREE.TorusGeometry(1,.018,8,192),new THREE.MeshBasicMaterial({color:'#52cfff',transparent:true,opacity:.8}));
+  middle.rotation.x=Math.PI/2;middle.position.y=28;group.add(middle);
   const sparks=new THREE.Group();
-  for(let i=0;i<42;i++){
-    const a=i/42*Math.PI*2;
-    const s=new THREE.Mesh(new THREE.SphereGeometry(.16+(i%3)*.035,6,6),new THREE.MeshBasicMaterial({color:i%2?'#b7edff':'#54baff'}));
-    s.position.set(Math.cos(a),.3+(i%5)*3.8,Math.sin(a)); sparks.add(s);
+  for(let i=0;i<64;i++){
+    const a=i/64*Math.PI*2;
+    const material=new THREE.MeshBasicMaterial({color:i%2?'#e4fbff':'#40caff'});
+    const spark=new THREE.Mesh(new THREE.SphereGeometry(.12+(i%4)*.035,7,7),material);
+    spark.position.set(Math.cos(a),.3+(i%11)*5,Math.sin(a));sparks.add(spark);
   }
-  group.add(sparks); group.userData={wall,ring,top,sparks}; scene.add(group); return group;
+  group.add(sparks);
+  const rays=new THREE.Group();
+  for(let i=0;i<32;i++){
+    const a=i/32*Math.PI*2;
+    const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,56,0)]);
+    const line=new THREE.Line(geometry,new THREE.LineBasicMaterial({color:'#8ceaff',transparent:true,opacity:.78}));
+    line.userData.angle=a;rays.add(line);
+  }
+  group.add(rays);
+  group.userData={wall,ring,top,middle,sparks,rays};scene.add(group);return group;
 }
 function startGame(data) {
   gameActive=true; resultShown=false;
@@ -456,18 +490,56 @@ function renderInventory(p){
 }
 function updateZone(z){
   const group=scene?.userData.zone;if(!group)return;
-  const r=z.radius/390;group.position.set(z.x,0,z.z);
-  group.userData.wall.scale.set(r,28,r);
-  group.userData.ring.scale.set(r,r,r);group.userData.top.scale.set(r,r,r);
-  group.userData.sparks.scale.set(r,1,r);
+  const radius=Math.max(1,z.radius);
+  group.position.set(z.x,0,z.z);
+  // All barrier geometries are unit-radius, so scale them to the actual world radius.
+  group.userData.wall.scale.set(radius,56,radius);
+  group.userData.ring.scale.set(radius,radius,radius);
+  group.userData.top.scale.set(radius,radius,radius);
+  group.userData.middle.scale.set(radius,radius,radius);
+  group.userData.sparks.scale.set(radius,1,radius);
+  for(const line of group.userData.rays.children){
+    const a=line.userData.angle;
+    line.position.set(Math.cos(a)*radius,0,Math.sin(a)*radius);
+  }
 }
 function addStructure(s){
   if(!scene||structures.has(s.id))return;
-  const mesh=new THREE.Mesh(new THREE.BoxGeometry(s.type==='wall'?5:4,s.type==='wall'?3:.35,s.type==='wall'?.35:5),new THREE.MeshStandardMaterial({color:'#9b7045'}));
-  mesh.position.set(s.x,s.type==='wall'?1.5:.5,s.z);mesh.rotation.y=s.yaw;scene.add(mesh);structures.set(s.id,mesh);
+  const group=new THREE.Group();
+  const timber=new THREE.MeshStandardMaterial({color:'#9b7045',roughness:.9});
+  const dark=new THREE.MeshStandardMaterial({color:'#54351f',roughness:.88});
+  const metal=new THREE.MeshStandardMaterial({color:'#6a7779',metalness:.55,roughness:.38});
+  if(s.type==='wall'){
+    box(group,dark,[5.2,.22,.52],[0,.12,0]);
+    box(group,timber,[.24,3.15,.42],[-2.35,1.65,0]);
+    box(group,timber,[.24,3.15,.42],[2.35,1.65,0]);
+    for(let i=0;i<5;i++)box(group,timber,[.92,2.65,.24],[-1.6+i*.8,1.55,0]);
+    box(group,dark,[5.1,.24,.48],[0,3.15,0]);
+    box(group,metal,[5.2,.08,.56],[0,2.9,.02]);
+  }else{
+    const deck=box(group,timber,[4.2,.22,5.2],[0,1.05,0]);deck.rotation.x=.34;
+    for(const x of [-1.9,1.9]){
+      const support=box(group,dark,[.22,.55,5],[x,.55,0]);support.rotation.x=.34;
+      const rail=box(group,timber,[.18,.5,5],[x,1.38,0]);rail.rotation.x=.34;
+    }
+    for(let i=0;i<7;i++){
+      const rung=box(group,dark,[4.05,.08,.12],[0,1.02,-2.35+i*.78]);rung.rotation.x=.34;
+    }
+    box(group,metal,[4.3,.07,.14],[0,1.88,-2.3]);
+  }
+  group.position.set(s.x,0,s.z);group.rotation.y=s.yaw;scene.add(group);structures.set(s.id,group);
 }
-function build(type){socket.emit('build:place',{type,yaw});}
-function fire(){if(!gameActive||resultShown)return;socket.emit('combat:fire',{yaw});const e=players.get(selfId);if(e){e.group.userData.recoil=1;}}
+function build(type){ack('build:place',{type,yaw}).then(result=>{if(!result?.ok)toast(result?.error||'Não foi possível construir');else toast(type==='wall'?'Parede construída':'Rampa construída');});}
+function fire(){
+  if(!gameActive||resultShown||!camera)return;
+  const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);
+  cameraForward.y=0;
+  if(cameraForward.lengthSq()<1e-8)return;
+  cameraForward.normalize();
+  const aimYaw=Math.atan2(-cameraForward.x,-cameraForward.z);
+  socket.emit('combat:fire',{yaw:aimYaw});
+  const e=players.get(selfId);if(e)e.group.userData.recoil=1;
+}
 function syncPickups(items){
   if(!scene||!Array.isArray(items))return;
   const live=new Set(items.map(i=>i.id));

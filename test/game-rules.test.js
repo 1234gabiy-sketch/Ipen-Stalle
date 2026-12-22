@@ -8,6 +8,10 @@ const {
   normaliseInput,
   movementVelocity,
   shotDirection,
+  shotMuzzlePosition,
+  isTargetInShotArc,
+  resolveBuildingCollision,
+  buildPlacementPosition,
   canSelectInventorySlot,
   canCollectPickup,
   canPlaceStructure
@@ -49,7 +53,7 @@ test('construction validates material, geometry and arena bounds', () => {
   assert.equal(canPlaceStructure(player, 'wall', 0), true);
   assert.equal(canPlaceStructure(player, 'ramp', Infinity), false);
   assert.equal(canPlaceStructure({ ...player, resources: { wood: 9 } }, 'wall', 0), false);
-  assert.equal(canPlaceStructure({ ...player, x: 479, resources: { wood: 10 } }, 'wall', Math.PI / 2), false);
+  assert.equal(canPlaceStructure({ ...player, x: -479, resources: { wood: 10 } }, 'wall', Math.PI / 2), false);
   assert.equal(canPlaceStructure(player, 'unknown', 0), false);
 });
 
@@ -86,4 +90,49 @@ test('inventory selection is constrained to four occupied weapon slots', () => {
   assert.equal(canSelectInventorySlot(inventory, 2), false);
   assert.equal(canSelectInventorySlot(inventory, 4), false);
   assert.equal(canSelectInventorySlot(['fists'], 0), false);
+});
+
+test('shot arc uses the avatar front and rejects targets behind it', () => {
+  assert.equal(isTargetInShotArc(0, 0, 0, -10, 0, 30, 0.1), true);
+  assert.equal(isTargetInShotArc(0, 0, 0, 10, 0, 30, 0.1), false);
+  assert.equal(isTargetInShotArc(0, 0, -10, 0, Math.PI / 2, 30, 0.1), true);
+  assert.equal(isTargetInShotArc(0, 0, 10, 0, Math.PI / 2, 30, 0.1), false);
+});
+
+test('players collide with house walls but can enter through the doorway', () => {
+  const house = { x: 0, z: 0, width: 20, depth: 16, doorWidth: 3.4, wallThickness: 0.75 };
+  const doorway = resolveBuildingCollision(0, -8.1, [house], 0.7);
+  assert.equal(doorway.collided, false);
+  assert.equal(doorway.x, 0);
+  assert.equal(doorway.z, -8.1);
+
+  const wall = resolveBuildingCollision(-6, -8.1, [house], 0.7);
+  assert.equal(wall.collided, true);
+  assert.ok(Math.hypot(wall.x + 6, wall.z + 8.1) > 0.1);
+
+  const side = resolveBuildingCollision(-10, 0, [house], 0.7);
+  assert.equal(side.collided, true);
+  assert.ok(side.x < -10);
+});
+
+test('house interiors remain walkable for players and loot', () => {
+  const house = { x: 0, z: 0, width: 20, depth: 16, doorWidth: 3.4, wallThickness: 0.75 };
+  const inside = resolveBuildingCollision(4, 3, [house], 0.7);
+  assert.equal(inside.collided, false);
+});
+
+test('new construction is placed in front of the player', () => {
+  const position = buildPlacementPosition({ x: 0, z: 0 }, 0);
+  assert.equal(position.x, 0);
+  assert.ok(position.z < 0);
+});
+
+test('shot muzzle starts beside the body and ahead of the avatar', () => {
+  const muzzle = shotMuzzlePosition(0, 0, 0, 0);
+  assert.ok(muzzle.x > 0.3);
+  assert.ok(muzzle.z < -1);
+  assert.ok(muzzle.y > 1.4);
+  const turned = shotMuzzlePosition(0, 0, 0, Math.PI / 2);
+  assert.ok(turned.x < -1);
+  assert.ok(turned.z < -0.3);
 });
