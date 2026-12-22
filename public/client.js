@@ -83,8 +83,22 @@ function makeCharacter(data) {
   }
   // Exactly 11 articulated cubes: head 1, torso 2, arms 4, legs 4.
   const hat = new THREE.Group(); hat.position.set(0,2.2,0); root.add(hat);
-  if (data.avatar?.accessory === 'hat') { cube(hat, dark, [.48,.09,.48],[0,0,0]); cube(hat,dark,[.31,.32,.31],[0,.18,0]); }
-  if (data.avatar?.accessory === 'bowtie') cube(root, gold, [.24,.11,.08],[0,1.65,-.19]);
+  // Cosmetics use non-cube geometry: the articulated body remains exactly 11 cubes.
+  if (data.avatar?.accessory === 'hat') {
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.07,24), dark);
+    brim.position.y = 0; hat.add(brim);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(.17,.19,.32,20), dark);
+    crown.position.y = .19; hat.add(crown);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(.192,.192,.045,20), gold);
+    band.position.y = .12; hat.add(band);
+  }
+  if (data.avatar?.accessory === 'bowtie') {
+    const left = new THREE.Mesh(new THREE.TetrahedronGeometry(.12), gold);
+    const right = new THREE.Mesh(new THREE.TetrahedronGeometry(.12), gold);
+    left.position.set(-.09,1.65,-.19); right.position.set(.09,1.65,-.19);
+    left.scale.set(1.1,.65,.4); right.scale.set(1.1,.65,.4);
+    root.add(left,right);
+  }
   group.userData = { root, arms, legs, data, animate(t, moving) { legs[0].rotation.x = moving ? Math.sin(t*9)*.55 : 0; legs[1].rotation.x = moving ? -Math.sin(t*9)*.55 : 0; arms[0].rotation.x = moving ? -Math.sin(t*9)*.35 : -.25; arms[1].rotation.x = moving ? Math.sin(t*9)*.35 : -.25; } };
   return group;
 }
