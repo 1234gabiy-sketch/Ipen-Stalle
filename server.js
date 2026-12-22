@@ -4,7 +4,7 @@ const express = require('express');
 const http = require('node:http');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { Server } = require('socket.io');
-const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity } = require('./lib/game-rules');
+const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, canSelectInventorySlot } = require('./lib/game-rules');
 
 const app = express();
 const server = http.createServer(app);
@@ -39,7 +39,7 @@ function publicRoom(room) {
 function playerView(p) {
   return {
     id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw,
-    health: p.health, shield: p.shield, ready: p.ready, alive: p.alive,
+    health: p.health, shield: p.shield, ready: p.ready, alive: p.alive, vx: p.vx, vz: p.vz,
     avatar: p.avatar, ammo: p.ammo, weapon: p.weapon, inventory: p.inventory,
     selectedSlot: p.selectedSlot, resources: p.resources, vehicleId: p.vehicleId,
     isDropping: p.isDropping, boardDeployed: p.boardDeployed
@@ -327,7 +327,7 @@ io.on('connection', socket => {
     const p = getPlayer(socket);
     if (!p || !p.alive) return;
     const slot = Number.isInteger(value) ? value : p.inventory.indexOf(value);
-    if (slot < 0 || slot >= 4 || !p.inventory[slot]) return;
+    if (!canSelectInventorySlot(p.inventory, slot)) return;
     p.selectedSlot = slot;
     p.weapon = p.inventory[slot];
     sendPlayerInventory(socket, p);
@@ -345,7 +345,7 @@ io.on('connection', socket => {
 
     p.lastShot = now;
     if (spec.ammoType) p.ammo[spec.ammoType]--;
-    const dx = -Math.sin(direction), dz = -Math.cos(direction);
+    const { dx, dz } = shotDirection(direction);
     const shot = {
       id: randomUUID(), ownerId: p.id, weapon: p.weapon,
       x: p.x + dx * 0.78, y: p.y + 1.28, z: p.z + dz * 0.78,
@@ -439,8 +439,9 @@ io.on('connection', socket => {
 
   socket.on('player:select-slot', slot => {
     const p = getPlayer(socket);
-    if (p && p.inventory[slot]) {
-      p.selectedSlot = Math.max(0, Math.min(3, Number(slot) || 0));
+    const index = Number(slot);
+    if (p && canSelectInventorySlot(p.inventory, index)) {
+      p.selectedSlot = index;
       p.weapon = p.inventory[p.selectedSlot];
       sendPlayerInventory(socket, p);
     }
