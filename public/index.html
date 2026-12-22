@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#11100f">
+  <title>Ipen Stalle</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="menu" class="screen">
+    <header><div class="eyebrow">THE SOCIETY OF LAST SURVIVORS</div><h1>IPEN <span>STALLE</span></h1><p>Elegância é sobreviver ao último círculo.</p></header>
+    <nav class="main-options" aria-label="Menu principal">
+      <button data-panel="play" class="main-button active">JOGAR</button>
+      <button data-panel="avatar" class="main-button">MUDAR AVATAR</button>
+      <button data-panel="settings" class="main-button">CONFIGURAÇÕES</button>
+    </nav>
+    <section id="panel-play" class="panel">
+      <h2>Jogar</h2>
+      <div class="actions">
+        <button id="create-room">Criar sala pública</button>
+        <button id="create-private">Criar sala privada</button>
+        <button id="refresh-rooms">Procurar sala</button>
+      </div>
+      <div class="join-row"><input id="room-code" maxlength="6" placeholder="CÓDIGO DA SALA" autocomplete="off"><button id="join-room">ENTRAR</button></div>
+      <h3>Salas públicas</h3><div id="room-list" class="room-list">A procurar salas...</div>
+      <div id="lobby" class="lobby hidden"><div class="lobby-head"><strong>Sala <span id="lobby-code"></span></strong><span id="lobby-mode">NORMAL</span></div><div id="lobby-players"></div><div class="actions"><button id="toggle-mode" class="secondary">Mudar modo</button><button id="ready-button" class="gold">PRONTO</button><button id="leave-room" class="secondary">SAIR</button></div><small>O criador só pode alternar entre Normal e Ranqueada.</small></div>
+    </section>
+    <section id="panel-avatar" class="panel hidden">
+      <h2>Atelier do cavalheiro</h2><div class="avatar-layout"><div id="avatar-preview"></div><div class="controls">
+        <label>Cor da pele <input id="skin-color" type="color" value="#c58a63"></label>
+        <label>Roupa <input id="outfit-color" type="color" value="#283b5b"></label>
+        <label>Acessório <select id="accessory"><option value="none">Nenhum</option><option value="hat">Cartola</option><option value="bowtie">Gravata borboleta</option></select></label>
+        <button id="save-avatar">APLICAR AVATAR</button>
+      </div></div>
+    </section>
+    <section id="panel-settings" class="panel hidden">
+      <h2>Configurações</h2>
+      <label>Volume geral <input id="master-volume" type="range" min="0" max="100" value="70"></label>
+      <label>Efeitos sonoros <input id="sfx-volume" type="range" min="0" max="100" value="80"></label>
+      <label>Qualidade gráfica <select id="quality"><option value="low">Baixa</option><option value="medium" selected>Média</option><option value="high">Alta</option></select></label>
+      <label>Sombras <input id="shadows" type="checkbox" checked></label>
+      <label>Campo de visão <input id="fov" type="range" min="55" max="100" value="75"></label>
+      <label>Sensibilidade do rato <input id="sensitivity" type="range" min="1" max="20" value="8"></label>
+      <p class="note">Controlos PC: WASD, rato, espaço, Shift, clique esquerdo, Q/E para construir.</p>
+    </section>
+    <footer><span id="connection">A ligar ao servidor...</span><span>v0.1 — PvP</span></footer>
+  </main>
+  <div id="game" class="hidden">
+    <canvas id="world"></canvas>
+    <div class="hud"><div id="health">♥ 100　◆ 50</div><div id="weapon-label">BENGALA-ESPINGARDA</div><div id="players-alive">SOBREVIVENTES: --</div><div id="resources">MADEIRA 100</div></div>
+    <div id="crosshair">+</div><div id="toast"></div>
+    <div class="mobile-controls"><div id="stick-zone"><div id="stick"></div></div><div class="mobile-actions"><button data-action="jump">↑</button><button data-action="fire">●</button><button data-action="wall">▣</button><button data-action="ramp">◢</button></div></div>
+    <div id="game-menu"><button id="exit-match">SAIR DA PARTIDA</button></div>
+  </div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/client.js"></script>
+</body>
+</html>
