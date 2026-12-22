@@ -140,7 +140,7 @@ function prepareDrop(p, index, slots = MAX_PLAYERS) {
   p.x = Math.cos(angle) * 265;
   p.z = Math.sin(angle) * 265;
   p.y = 68;
-  p.yaw = angle + Math.PI;
+  p.yaw = Math.PI / 2 - angle;
   p.vx = 0; p.vy = 0; p.vz = 0;
   p.isDropping = true;
   p.boardDeployed = false;
@@ -509,17 +509,19 @@ io.on('connection', socket => {
 });
 
 function updateDropPhysics(match, p, now) {
-  if (p.y <= 0 || !p.isDropping) return;
-  p.vy -= 9.8 / TICK_RATE;
+  if (p.y <= 0) return;
+  const wasDropping = p.isDropping;
+  p.vy -= (wasDropping ? 9.8 : 18) / TICK_RATE;
   p.y += p.vy / TICK_RATE;
-  if (!p.boardDeployed && p.y <= 20) {
+  if (wasDropping && !p.boardDeployed && p.y <= 20) {
     p.boardDeployed = true;
     p.vy = Math.max(p.vy, -7);
     io.to(p.socketId).emit('drop:board', { id: p.id });
   }
   if (p.y <= 0) {
     const impactSpeed = Math.abs(p.vy);
-    p.y = 0; p.vy = 0; p.isDropping = false;
+    p.y = 0; p.vy = 0;
+    if (wasDropping) p.isDropping = false;
     if (impactSpeed > 15) {
       const damage = Math.min(100, Math.round((impactSpeed - 15) * 4));
       p.health = Math.max(0, p.health - damage);
@@ -528,7 +530,7 @@ function updateDropPhysics(match, p, now) {
         p.alive = false;
         io.to(match.id).emit('player:eliminated', { id: p.id, by: null, weapon: 'fall' });
       }
-    } else io.to(p.socketId).emit('drop:landed', { id: p.id });
+    } else if (wasDropping) io.to(p.socketId).emit('drop:landed', { id: p.id });
   }
 }
 
