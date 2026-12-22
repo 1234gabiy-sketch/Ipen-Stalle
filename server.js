@@ -16,6 +16,15 @@ const rooms = new Map();
 const matches = new Map();
 const socketPlayer = new Map();
 
+const WEAPONS = {
+  fists: { label: 'Punhos', damage: 13, cooldown: 430, range: 2.8, ammoType: null, spread: 0.62 },
+  cane: { label: 'Bengala-espingarda', damage: 42, cooldown: 950, range: 38, ammoType: 'cane', spread: 0.2 },
+  duel: { label: 'Pistola de duelo', damage: 25, cooldown: 330, range: 76, ammoType: 'duel', spread: 0.075 },
+  umbrella: { label: 'Guarda-chuva balístico', damage: 68, cooldown: 1350, range: 92, ammoType: 'umbrella', spread: 0.045 },
+  candelabra: { label: 'Candelabro', damage: 8, cooldown: 130, range: 15, ammoType: 'candelabra', spread: 0.48 }
+};
+const LOOT_WEAPONS = ['cane', 'duel', 'umbrella', 'candelabra'];
+
 app.use(express.static('public'));
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'ipen-stalle', rooms: rooms.size, matches: matches.size }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'lobby').map(publicRoom)));
@@ -28,7 +37,13 @@ function publicRoom(room) {
   return { id: room.id, code: room.code, mode: room.mode, count: room.players.size, capacity: MAX_PLAYERS, status: room.status, visibility: room.visibility };
 }
 function playerView(p) {
-  return { id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, shield: p.shield, ready: p.ready, alive: p.alive, avatar: p.avatar, ammo: p.ammo, weapon: p.weapon, resources: p.resources };
+  return {
+    id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw,
+    health: p.health, shield: p.shield, ready: p.ready, alive: p.alive,
+    avatar: p.avatar, ammo: p.ammo, weapon: p.weapon, inventory: p.inventory,
+    selectedSlot: p.selectedSlot, resources: p.resources, vehicleId: p.vehicleId,
+    isDropping: p.isDropping, boardDeployed: p.boardDeployed
+  };
 }
 function emitRooms() {
   const list = [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'lobby').map(publicRoom);
@@ -72,58 +87,177 @@ function makeRoom(socket, name, visibility) {
   emitRooms();
   return room;
 }
+
 function createWorldPickups() {
   const resources = [
-    { resource: 'wood', amount: 20 },
-    { resource: 'stone', amount: 15 },
-    { resource: 'metal', amount: 8 }
+    { resource: 'wood', amount: 25 },
+    { resource: 'stone', amount: 18 },
+    { resource: 'metal', amount: 10 }
   ];
-  return Array.from({ length: 30 }, (_, index) => {
+  return Array.from({ length: 48 }, (_, index) => {
     const angle = index * 2.399963229728653;
-    const radius = 18 + (index % 6) * 19;
+    const radius = 35 + (index % 8) * 34;
     const reward = resources[index % resources.length];
     return { id: randomUUID(), x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, ...reward };
   });
 }
+function createBuildings() {
+  const buildings = [];
+  let index = 0;
+  for (const z of [-315, -105, 105, 315]) {
+    for (const x of [-315, -105, 105, 315]) {
+      const width = 17 + (index % 3) * 2;
+      const depth = 15 + (index % 2) * 3;
+      buildings.push({
+        id: 'house-' + index++, x, z, width, depth,
+        wall: ['#c5ad8b', '#a8a08a', '#b98b6f', '#9d9a83'][index % 4],
+        roof: ['#57382f', '#4b4d50', '#6a4937'][index % 3],
+        style: index % 3
+      });
+    }
+  }
+  return buildings;
+}
+function createChests(buildings) {
+  return buildings.map((house, index) => ({
+    id: 'chest-' + index, x: house.x + house.width * 0.65, z: house.z + house.depth * 0.55,
+    opened: false,
+    loot: {
+      weapon: LOOT_WEAPONS[(index * 7 + 1) % LOOT_WEAPONS.length],
+      ammo: 10 + (index % 4) * 5
+    }
+  }));
+}
+function createBikes() {
+  return Array.from({ length: 8 }, (_, index) => {
+    const angle = index * Math.PI / 4 + 0.3;
+    const radius = 110 + (index % 3) * 72;
+    return { id: 'bike-' + index, x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, yaw: angle + Math.PI / 2, riderId: null };
+  });
+}
+function prepareDrop(p, index, slots = MAX_PLAYERS) {
+  const angle = (index / Math.max(1, slots)) * Math.PI * 2;
+  p.x = Math.cos(angle) * 265;
+  p.z = Math.sin(angle) * 265;
+  p.y = 68;
+  p.yaw = angle + Math.PI;
+  p.vx = 0; p.vy = 0; p.vz = 0;
+  p.isDropping = true;
+  p.boardDeployed = false;
+  p.dropStartedAt = Date.now();
+  p.inventory = ['fists', null, null, null];
+  p.selectedSlot = 0;
+  p.weapon = 'fists';
+  p.ammo = { cane: 0, duel: 0, umbrella: 0, clock: 0, candelabra: 0 };
+  p.vehicleId = null;
+  p.lastLootAt = 0;
+  p.lastVehicleAt = 0;
+  p.lastBuildAt = 0;
+  p.lastPickupAt = 0;
+  p.lastShot = 0;
+  p.resources = { wood: 80, stone: 40, metal: 0 };
+}
+function initialSnapshot(match) {
+  return {
+    ...snapshot(match),
+    pickups: match.pickups,
+    buildings: match.buildings,
+    chests: match.chests.map(({ loot, ...chest }) => chest),
+    bikes: match.bikes
+  };
+}
 function createMatch(players, mode) {
   const id = randomUUID();
-  const match = { id, mode, players: new Map(), startedAt: Date.now(), zone: { x: 0, z: 0, radius: 150, nextAt: Date.now() + 60000, phase: 0 }, structures: [], pickups: createWorldPickups(), ended: false };
+  const buildings = createBuildings();
+  const match = {
+    id, mode, players: new Map(), startedAt: Date.now(),
+    zone: { x: 0, z: 0, radius: 390, nextAt: Date.now() + 60000, phase: 0 },
+    structures: [], pickups: createWorldPickups(), buildings,
+    chests: createChests(buildings), bikes: createBikes(), ended: false
+  };
   players.forEach((source, index) => {
     const p = makePlayerState(source, index, MAX_PLAYERS);
+    prepareDrop(p, index, MAX_PLAYERS);
     match.players.set(p.id, p);
     socketPlayer.set(p.socketId, { matchId: id, playerId: p.id });
     io.sockets.sockets.get(p.socketId)?.join(id);
-    io.to(p.socketId).emit('match:joined', { matchId: id, mode, selfId: p.id, players: [...match.players.values()].map(playerView), zone: match.zone, pickups: match.pickups });
+    io.to(p.socketId).emit('match:joined', { matchId: id, mode, selfId: p.id, ...initialSnapshot(match) });
   });
   matches.set(id, match);
-  io.to(id).emit('match:state', snapshot(match, true));
+  io.to(id).emit('match:state', initialSnapshot(match));
   return match;
 }
-function snapshot(match, includePickups = false) {
-  const state = { players: [...match.players.values()].map(playerView), zone: match.zone, structures: match.structures, mode: match.mode };
-  if (includePickups) state.pickups = match.pickups;
-  return state;
+function snapshot(match) {
+  return {
+    players: [...match.players.values()].map(playerView),
+    zone: match.zone,
+    structures: match.structures,
+    bikes: match.bikes
+  };
+}
+function sendPlayerInventory(socket, p) {
+  socket.emit('inventory:update', {
+    inventory: p.inventory,
+    selectedSlot: p.selectedSlot,
+    weapon: p.weapon,
+    ammo: p.ammo
+  });
+}
+function finishIfNeeded(match) {
+  if (match.ended || match.players.size < MIN_PLAYERS) return;
+  const alive = [...match.players.values()].filter(p => p.alive);
+  if (alive.length <= 1) {
+    match.ended = true;
+    const winner = alive[0] || null;
+    io.to(match.id).emit('match:ended', {
+      winnerId: winner?.id || null,
+      winner: winner?.name || null
+    });
+  }
 }
 function startRoom(room) {
   if (room.status !== 'lobby' || room.players.size < MIN_PLAYERS || ![...room.players.values()].every(p => p.ready)) return false;
   room.status = 'starting';
   const party = [...room.players.values()].map(p => ({ id: p.id, name: p.name, avatar: p.avatar, socketId: p.id }));
-  // Queue the complete ready party. Matchmaking never creates bots.
   const queue = party.map(p => ({ ...p, mode: room.mode }));
   rooms.delete(room.id);
   const compatible = [...matches.values()].find(m => !m.ended && m.mode === room.mode && m.players.size + queue.length <= MAX_PLAYERS);
   if (compatible) {
     for (const p of queue) {
       const player = makePlayerState(p, compatible.players.size, MAX_PLAYERS);
+      prepareDrop(player, compatible.players.size, MAX_PLAYERS);
       compatible.players.set(player.id, player);
       socketPlayer.set(player.socketId, { matchId: compatible.id, playerId: player.id });
       io.sockets.sockets.get(player.socketId)?.join(compatible.id);
-      io.to(player.socketId).emit('match:joined', { matchId: compatible.id, mode: compatible.mode, selfId: player.id, players: [...compatible.players.values()].map(playerView), zone: compatible.zone, pickups: compatible.pickups });
+      io.to(player.socketId).emit('match:joined', { matchId: compatible.id, mode: compatible.mode, selfId: player.id, ...initialSnapshot(compatible) });
     }
-    io.to(compatible.id).emit('match:state', snapshot(compatible, true));
+    io.to(compatible.id).emit('match:state', initialSnapshot(compatible));
   } else createMatch(queue, room.mode);
   emitRooms();
   return true;
+}
+function removePlayerFromMatch(socket, makeLobby, ack = () => {}) {
+  const ref = socketPlayer.get(socket.id);
+  const match = ref?.matchId ? matches.get(ref.matchId) : null;
+  const p = match?.players.get(ref.playerId);
+  if (p) {
+    p.alive = false;
+    if (p.vehicleId) {
+      const bike = match.bikes.find(v => v.id === p.vehicleId);
+      if (bike) bike.riderId = null;
+    }
+    io.to(match.id).emit('player:left', { id: p.id, name: p.name });
+    match.players.delete(p.id);
+    socket.leave(match.id);
+  }
+  socketPlayer.delete(socket.id);
+  if (makeLobby && p) {
+    const room = makeRoom(socket, p.name, 'public');
+    ack({ ok: true, room: roomSnapshot(room) });
+  } else {
+    ack({ ok: true });
+    finishIfNeeded(match);
+  }
 }
 
 io.on('connection', socket => {
@@ -169,19 +303,18 @@ io.on('connection', socket => {
     if (now - p.lastInput < 20) return;
     p.lastInput = now;
     const safeInput = normaliseInput(input, p.yaw);
-    const speed = safeInput.sprint ? 8.5 : 5.2;
-    const yaw = safeInput.yaw;
-    p.yaw = yaw;
+    const match = matches.get(socketPlayer.get(socket.id)?.matchId);
+    const riding = p.vehicleId ? match?.bikes.find(v => v.id === p.vehicleId) : null;
+    const speed = riding ? 19 : (p.isDropping ? 14 : (safeInput.sprint ? 8.5 : 5.2));
+    p.yaw = safeInput.yaw;
     const velocity = movementVelocity(safeInput, speed);
-    p.vx = velocity.vx;
-    p.vz = velocity.vz;
+    p.vx = velocity.vx; p.vz = velocity.vz;
     p.x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.x + p.vx / TICK_RATE));
     p.z = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.z + p.vz / TICK_RATE));
-    if (safeInput.jump && p.y <= 0.001) p.vy = 6.5;
-    p.y = Math.max(0, p.y + p.vy / TICK_RATE);
-    p.vy -= 18 / TICK_RATE;
-    if (p.y === 0 && p.vy < 0) p.vy = 0;
+    if (riding) { riding.x = p.x; riding.z = p.z; riding.yaw = p.yaw; }
+    if (safeInput.jump && p.y <= 0.001 && !p.isDropping && !riding) p.vy = 6.5;
   });
+
   socket.on('player:avatar', avatar => {
     if (!avatar || typeof avatar !== 'object') return;
     const safeAvatar = { skin: /^#[0-9a-f]{6}$/i.test(avatar.skin) ? avatar.skin : '#c58a63', outfit: /^#[0-9a-f]{6}$/i.test(avatar.outfit) ? avatar.outfit : '#283b5b', accessory: ['none','hat','bowtie'].includes(avatar.accessory) ? avatar.accessory : 'none' };
@@ -189,45 +322,133 @@ io.on('connection', socket => {
     if (room) { const member = room.players.get(socket.id); if (member) { member.avatar = safeAvatar; io.to(room.id).emit('room:update', roomSnapshot(room)); } return; }
     const p = getPlayer(socket); if (p) p.avatar = safeAvatar;
   });
-  socket.on('player:weapon', weapon => {
-    const p = getPlayer(socket); if (p && Object.hasOwn(p.ammo, weapon)) p.weapon = weapon;
+
+  socket.on('player:weapon', value => {
+    const p = getPlayer(socket);
+    if (!p || !p.alive) return;
+    const slot = Number.isInteger(value) ? value : p.inventory.indexOf(value);
+    if (slot < 0 || slot >= 4 || !p.inventory[slot]) return;
+    p.selectedSlot = slot;
+    p.weapon = p.inventory[slot];
+    sendPlayerInventory(socket, p);
   });
+
   socket.on('combat:fire', payload => {
-    const p = getPlayer(socket); if (!p || !p.alive) return;
-    const specs = {
-      cane: { damage: 42, cooldown: 850, range: 48, ammo: 1 },
-      duel: { damage: 24, cooldown: 320, range: 65, ammo: 1 },
-      umbrella: { damage: 70, cooldown: 1400, range: 90, ammo: 1 },
-      clock: { damage: 0, cooldown: 12000, range: 0, ammo: 1 },
-      candelabra: { damage: 9, cooldown: 120, range: 12, ammo: 1 }
-    };
-    const spec = specs[p.weapon], now = Date.now();
-    if (!spec || now - p.lastShot < spec.cooldown || p.ammo[p.weapon] < spec.ammo) return;
+    const p = getPlayer(socket);
+    if (!p || !p.alive || p.isDropping || p.vehicleId) return;
+    const spec = WEAPONS[p.weapon];
+    const now = Date.now();
+    if (!spec || now - p.lastShot < spec.cooldown) return;
+    if (spec.ammoType && p.ammo[spec.ammoType] <= 0) return;
     const direction = Number(payload?.yaw);
-    if (p.weapon !== 'clock' && (!Number.isFinite(direction) || Math.abs(Math.atan2(Math.sin(direction - p.yaw), Math.cos(direction - p.yaw))) > 0.3)) return;
-    // Validate the request before consuming ammunition or starting the cooldown.
-    p.lastShot = now; p.ammo[p.weapon] -= spec.ammo;
-    if (p.weapon === 'clock') {
-      p.shield = Math.min(100, p.shield + 35);
-      io.to(p.socketId).emit('combat:result', { weapon: p.weapon, hit: false, ammo: p.ammo, shield: p.shield }); return;
-    }
+    if (!Number.isFinite(direction) || Math.abs(Math.atan2(Math.sin(direction - p.yaw), Math.cos(direction - p.yaw))) > 0.35) return;
+
+    p.lastShot = now;
+    if (spec.ammoType) p.ammo[spec.ammoType]--;
+    const dx = -Math.sin(direction), dz = -Math.cos(direction);
+    const shot = {
+      id: randomUUID(), ownerId: p.id, weapon: p.weapon,
+      x: p.x + dx * 0.78, y: p.y + 1.28, z: p.z + dz * 0.78,
+      dx, dz, range: spec.range, createdAt: now
+    };
+    const ref = socketPlayer.get(socket.id);
+    const match = matches.get(ref.matchId);
+    io.to(match.id).emit('combat:shot', shot);
+
     let target = null, best = spec.range;
-    for (const other of getMatchPlayers(p)) {
-      if (other.id === p.id || !other.alive) continue;
-      const dx = other.x - p.x, dz = other.z - p.z, distance = Math.hypot(dx, dz);
-      const angle = Math.atan2(dx, dz), diff = Math.atan2(Math.sin(angle - direction), Math.cos(angle - direction));
-      if (distance < best && Math.abs(diff) < (p.weapon === 'candelabra' ? 0.65 : 0.16)) { best = distance; target = other; }
+    for (const other of match.players.values()) {
+      if (other.id === p.id || !other.alive || other.isDropping || other.vehicleId) continue;
+      const tx = other.x - p.x, tz = other.z - p.z, distance = Math.hypot(tx, tz);
+      const angle = Math.atan2(-tx, -tz);
+      const diff = Math.atan2(Math.sin(angle - direction), Math.cos(angle - direction));
+      const targetRadius = p.weapon === 'fists' ? 0.9 : 0.18;
+      if (distance < best && Math.abs(diff) < Math.max(spec.spread, targetRadius / Math.max(1, distance))) {
+        best = distance; target = other;
+      }
     }
     if (target) {
       const absorbed = Math.min(target.shield, spec.damage);
-      target.shield -= absorbed; target.health = Math.max(0, target.health - (spec.damage - absorbed));
-      if (target.health <= 0) target.alive = false;
+      target.shield -= absorbed;
+      target.health = Math.max(0, target.health - (spec.damage - absorbed));
+      if (target.health <= 0) {
+        target.alive = false;
+        if (target.vehicleId) {
+          const bike = match.bikes.find(v => v.id === target.vehicleId);
+          if (bike) bike.riderId = null;
+          target.vehicleId = null;
+        }
+        io.to(match.id).emit('player:eliminated', { id: target.id, by: p.id, weapon: p.weapon });
+      }
       io.to(p.socketId).emit('combat:result', { weapon: p.weapon, hit: true, target: target.name, ammo: p.ammo });
       io.to(target.socketId).emit('combat:damaged', { from: p.name, damage: spec.damage, health: target.health, shield: target.shield });
     } else io.to(p.socketId).emit('combat:result', { weapon: p.weapon, hit: false, ammo: p.ammo });
+    sendPlayerInventory(socket, p);
   });
+
+  socket.on('loot:open', (payload = {}, ack = () => {}) => {
+    const p = getPlayer(socket);
+    const ref = socketPlayer.get(socket.id);
+    const match = ref?.matchId ? matches.get(ref.matchId) : null;
+    if (!p || !p.alive || !match || p.isDropping) return ack({ ok: false, error: 'Não podes abrir isto agora.' });
+    const now = Date.now();
+    if (now - p.lastLootAt < 250) return ack({ ok: false, error: 'Espera um instante.' });
+    const chest = match.chests.find(c => c.id === payload.id);
+    if (!chest || chest.opened) return ack({ ok: false, error: 'Este baú já foi aberto.' });
+    if (Math.hypot(p.x - chest.x, p.z - chest.z) > 5.5) return ack({ ok: false, error: 'Aproxima-te do baú.' });
+    chest.opened = true;
+    p.lastLootAt = now;
+    const { weapon, ammo } = chest.loot;
+    if (p.inventory.includes(weapon)) {
+      p.ammo[weapon] = Math.min(120, p.ammo[weapon] + ammo);
+    } else {
+      let slot = p.inventory.findIndex(item => !item);
+      if (slot < 0) slot = p.selectedSlot;
+      p.inventory[slot] = weapon;
+      p.selectedSlot = slot;
+      p.weapon = weapon;
+      p.ammo[weapon] = Math.min(120, p.ammo[weapon] + ammo);
+    }
+    io.to(match.id).emit('chest:update', { id: chest.id, opened: true });
+    sendPlayerInventory(socket, p);
+    ack({ ok: true, weapon, ammo, inventory: p.inventory, selectedSlot: p.selectedSlot });
+  });
+
+  socket.on('vehicle:toggle', (payload = {}, ack = () => {}) => {
+    const p = getPlayer(socket);
+    const ref = socketPlayer.get(socket.id);
+    const match = ref?.matchId ? matches.get(ref.matchId) : null;
+    if (!p || !p.alive || !match || p.isDropping) return ack({ ok: false, error: 'Não podes conduzir agora.' });
+    const now = Date.now();
+    if (now - p.lastVehicleAt < 400) return ack({ ok: false, error: 'Espera um instante.' });
+    if (p.vehicleId) {
+      const bike = match.bikes.find(v => v.id === p.vehicleId);
+      if (bike) bike.riderId = null;
+      p.vehicleId = null;
+      p.lastVehicleAt = now;
+      ack({ ok: true, mounted: false });
+      return;
+    }
+    const bike = match.bikes.filter(v => !v.riderId).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+    if (!bike || Math.hypot(bike.x - p.x, bike.z - p.z) > 5.5) return ack({ ok: false, error: 'Não há uma moto livre suficientemente perto.' });
+    bike.riderId = p.id;
+    p.vehicleId = bike.id;
+    p.x = bike.x; p.z = bike.z; p.yaw = bike.yaw;
+    p.lastVehicleAt = now;
+    ack({ ok: true, mounted: true });
+  });
+
+  socket.on('player:select-slot', slot => {
+    const p = getPlayer(socket);
+    if (p && p.inventory[slot]) {
+      p.selectedSlot = Math.max(0, Math.min(3, Number(slot) || 0));
+      p.weapon = p.inventory[p.selectedSlot];
+      sendPlayerInventory(socket, p);
+    }
+  });
+
   socket.on('build:place', payload => {
-    const p = getPlayer(socket); if (!p || !p.alive || !payload) return;
+    const p = getPlayer(socket);
+    if (!p || !p.alive || !payload || p.vehicleId || p.isDropping) return;
     const type = payload.type;
     const now = Date.now();
     if (!canPlaceStructure(p, type, payload.yaw, WORLD_LIMIT) || now - p.lastBuildAt < 350) return;
@@ -237,9 +458,10 @@ io.on('connection', socket => {
     const match = matches.get(socketPlayer.get(socket.id).matchId);
     match.structures.push(structure); io.to(match.id).emit('build:placed', structure);
   });
+
   socket.on('pickup:collect', (payload = {}, ack = () => {}) => {
     const p = getPlayer(socket);
-    if (!p || !p.alive) return ack({ ok: false, error: 'Não estás numa partida ativa.' });
+    if (!p || !p.alive || p.isDropping || p.vehicleId) return ack({ ok: false, error: 'Não podes recolher agora.' });
     const ref = socketPlayer.get(socket.id);
     const match = ref?.matchId ? matches.get(ref.matchId) : null;
     if (!match) return ack({ ok: false, error: 'Partida indisponível.' });
@@ -256,49 +478,91 @@ io.on('connection', socket => {
     io.to(match.id).emit('pickup:removed', { id: pickup.id });
     ack({ ok: true, resources: p.resources });
   });
+
+  socket.on('match:requeue', (_payload = {}, ack = () => {}) => {
+    if (!getPlayer(socket)) return ack({ ok: false, error: 'Partida indisponível.' });
+    removePlayerFromMatch(socket, true, ack);
+  });
+  socket.on('match:leave', (_payload = {}, ack = () => {}) => {
+    removePlayerFromMatch(socket, false, ack);
+  });
+
   socket.on('disconnect', () => {
     const room = lobbyFor(socket);
     if (room) leaveLobby(socket);
     const ref = socketPlayer.get(socket.id);
     if (ref?.matchId) {
       const match = matches.get(ref.matchId), p = match?.players.get(ref.playerId);
-      if (p) { p.alive = false; p.disconnected = true; io.to(match.id).emit('player:left', { id: p.id, name: p.name }); }
+      if (p) {
+        p.alive = false;
+        p.disconnected = true;
+        if (p.vehicleId) {
+          const bike = match.bikes.find(v => v.id === p.vehicleId);
+          if (bike) bike.riderId = null;
+        }
+        io.to(match.id).emit('player:left', { id: p.id, name: p.name });
+        finishIfNeeded(match);
+      }
     }
     socketPlayer.delete(socket.id);
   });
 });
-function getMatchPlayers(p) {
-  const ref = socketPlayer.get(p.socketId);
-  return ref?.matchId ? [...(matches.get(ref.matchId)?.players.values() || [])] : [];
+
+function updateDropPhysics(match, p, now) {
+  if (p.y <= 0 || !p.isDropping) return;
+  p.vy -= 9.8 / TICK_RATE;
+  p.y += p.vy / TICK_RATE;
+  if (!p.boardDeployed && p.y <= 20) {
+    p.boardDeployed = true;
+    p.vy = Math.max(p.vy, -7);
+    io.to(p.socketId).emit('drop:board', { id: p.id });
+  }
+  if (p.y <= 0) {
+    const impactSpeed = Math.abs(p.vy);
+    p.y = 0; p.vy = 0; p.isDropping = false;
+    if (impactSpeed > 15) {
+      const damage = Math.min(100, Math.round((impactSpeed - 15) * 4));
+      p.health = Math.max(0, p.health - damage);
+      io.to(p.socketId).emit('fall:damage', { damage, health: p.health });
+      if (p.health <= 0) {
+        p.alive = false;
+        io.to(match.id).emit('player:eliminated', { id: p.id, by: null, weapon: 'fall' });
+      }
+    } else io.to(p.socketId).emit('drop:landed', { id: p.id });
+  }
 }
+
 setInterval(() => {
   const now = Date.now();
   for (const match of matches.values()) {
     if (match.ended) continue;
-    if (now >= match.zone.nextAt && match.zone.radius > 12) {
+    if (now >= match.zone.nextAt && match.zone.radius > 24) {
       match.zone.phase++;
-      match.zone.radius = Math.max(12, match.zone.radius * 0.72);
-      match.zone.nextAt = now + 45000;
+      match.zone.radius = Math.max(24, match.zone.radius * 0.78);
+      match.zone.nextAt = now + 50000;
       io.to(match.id).emit('zone:update', match.zone);
     }
     for (const p of match.players.values()) {
       if (!p.alive) continue;
+      updateDropPhysics(match, p, now);
+      if (p.vehicleId) {
+        const bike = match.bikes.find(v => v.id === p.vehicleId);
+        if (bike) { bike.x = p.x; bike.z = p.z; bike.yaw = p.yaw; }
+      }
       if (Math.hypot(p.x - match.zone.x, p.z - match.zone.z) > match.zone.radius) {
         if (now >= p.nextStormDamageAt) {
           p.health = Math.max(0, p.health - 2);
           p.nextStormDamageAt = now + 1000;
-          if (!p.health) p.alive = false;
+          if (!p.health) {
+            p.alive = false;
+            io.to(match.id).emit('player:eliminated', { id: p.id, by: null, weapon: 'storm' });
+          }
         }
-      } else {
-        p.nextStormDamageAt = now;
-      }
+      } else p.nextStormDamageAt = now;
     }
     io.to(match.id).emit('world:state', snapshot(match));
-    const alive = [...match.players.values()].filter(p => p.alive);
-    if (match.players.size >= MIN_PLAYERS && alive.length <= 1) {
-      match.ended = true;
-      io.to(match.id).emit('match:ended', { winner: alive[0] ? alive[0].name : null });
-    }
+    finishIfNeeded(match);
   }
 }, 1000 / TICK_RATE);
+
 server.listen(PORT, () => console.log(`Ipen Stalle server listening on :${PORT}`));
