@@ -29,7 +29,7 @@ function publicRoom(room) {
   return { id: room.id, code: room.code, mode: room.mode, count: room.players.size, capacity: MAX_PLAYERS, status: room.status, visibility: room.visibility };
 }
 function playerView(p) {
-  return { id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, shield: p.shield, ready: p.ready, alive: p.alive, avatar: p.avatar };
+  return { id: p.id, name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, health: p.health, shield: p.shield, ready: p.ready, alive: p.alive, avatar: p.avatar, ammo: p.ammo, weapon: p.weapon, resources: p.resources };
 }
 function emitRooms() {
   const list = [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'lobby').map(publicRoom);
@@ -81,7 +81,7 @@ function createMatch(players, mode) {
     const p = {
       id: source.id, name: source.name, socketId: source.socketId,
       x: Math.cos(angle) * 35, y: 0, z: Math.sin(angle) * 35, yaw: angle + Math.PI,
-      vx: 0, vz: 0, health: 100, shield: 50, ready: false, alive: true,
+      vx: 0, vz: 0, vy: 0, health: 100, shield: 50, ready: false, alive: true,
       avatar: source.avatar || { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' },
       ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane',
       lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0
@@ -173,8 +173,10 @@ io.on('connection', socket => {
     p.vz = (Math.cos(yaw) * f - Math.sin(yaw) * s) * speed;
     p.x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.x + p.vx / TICK_RATE));
     p.z = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.z + p.vz / TICK_RATE));
-    if (input.jump && p.y <= 0.01) p.y = 0.18;
-    p.y = Math.max(0, p.y - 0.12);
+    if (input.jump && p.y <= 0.001) p.vy = 6.5;
+    p.y = Math.max(0, p.y + p.vy / TICK_RATE);
+    p.vy -= 18 / TICK_RATE;
+    if (p.y === 0 && p.vy < 0) p.vy = 0;
   });
   socket.on('player:avatar', avatar => {
     const p = getPlayer(socket); if (!p || !avatar || typeof avatar !== 'object') return;
