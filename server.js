@@ -199,13 +199,14 @@ io.on('connection', socket => {
     };
     const spec = specs[p.weapon], now = Date.now();
     if (!spec || now - p.lastShot < spec.cooldown || p.ammo[p.weapon] < spec.ammo) return;
+    const direction = Number(payload?.yaw);
+    if (p.weapon !== 'clock' && !Number.isFinite(direction)) return;
+    // Validate the request before consuming ammunition or starting the cooldown.
     p.lastShot = now; p.ammo[p.weapon] -= spec.ammo;
     if (p.weapon === 'clock') {
       p.shield = Math.min(100, p.shield + 35);
       io.to(p.socketId).emit('combat:result', { weapon: p.weapon, hit: false, ammo: p.ammo, shield: p.shield }); return;
     }
-    const direction = Number(payload?.yaw);
-    if (!Number.isFinite(direction)) return;
     let target = null, best = spec.range;
     for (const other of getMatchPlayers(p)) {
       if (other.id === p.id || !other.alive) continue;
