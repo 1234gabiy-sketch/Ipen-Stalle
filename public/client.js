@@ -65,8 +65,8 @@ function makeCharacter(data) {
   const root = new THREE.Group(); group.add(root);
   cube(root, cloth, [.66,.65,.34], [0,1.35,0]);
   cube(root, cloth, [.55,.32,.32], [0,.88,0]);
-  const head = cube(root, skin, [.43,.48,.42], [0,1.93,0]);
-  const neck = new THREE.Group(); neck.position.set(0,1.72,0); root.add(neck); head.position.set(0,.21,0);
+  const neck = new THREE.Group(); neck.position.set(0,1.72,0); root.add(neck);
+  cube(neck, skin, [.43,.48,.42], [0,.21,0]);
   const arms = [];
   for (const side of [-1,1]) {
     const shoulder = new THREE.Group(); shoulder.position.set(side*.43,1.58,0); root.add(shoulder);
@@ -151,8 +151,32 @@ function setupMobile(){
   document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();const a=b.dataset.action;if(a==='fire')fire();if(a==='jump')keys.add('Space');if(a==='wall')build('wall');if(a==='ramp')build('ramp');}));
   document.querySelector('[data-action=jump]').addEventListener('pointerup',()=>keys.delete('Space'));
 }
+let previewScene, previewCamera, previewRenderer, previewCharacter, previewFrame = false;
+function initAvatarPreview() {
+  const host = $('avatar-preview');
+  previewRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  previewRenderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  previewRenderer.setSize(host.clientWidth || 320, host.clientHeight || 260);
+  host.replaceChildren(previewRenderer.domElement);
+  previewScene = new THREE.Scene();
+  previewCamera = new THREE.PerspectiveCamera(35, (host.clientWidth || 320) / (host.clientHeight || 260), .1, 30);
+  previewCamera.position.set(3.2, 2.4, 5.2); previewCamera.lookAt(0, 1.1, 0);
+  previewScene.add(new THREE.HemisphereLight('#fff0d9','#3a3028',2));
+  const key = new THREE.DirectionalLight('#fff0d9',2.4); key.position.set(3,5,4); previewScene.add(key);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1.5,48),new THREE.MeshStandardMaterial({color:'#4b3b29',roughness:1})); floor.rotation.x=-Math.PI/2; floor.position.y=-.04; previewScene.add(floor);
+  rebuildAvatarPreview();
+  const render = () => { if (!previewRenderer) return; if (previewCharacter) previewCharacter.rotation.y += .006; previewRenderer.render(previewScene,previewCamera); requestAnimationFrame(render); };
+  if (!previewFrame) { previewFrame = true; render(); }
+}
+function rebuildAvatarPreview() {
+  if (!previewScene) return;
+  if (previewCharacter) previewScene.remove(previewCharacter);
+  previewCharacter = makeCharacter({ id:'preview', name:'Preview', avatar });
+  previewScene.add(previewCharacter);
+}
 function updateAvatar() {
   avatar={skin:$('skin-color').value,outfit:$('outfit-color').value,accessory:$('accessory').value};
+  rebuildAvatarPreview();
   socket.emit('player:avatar',avatar);
 }
 $('skin-color').oninput=updateAvatar;$('outfit-color').oninput=updateAvatar;$('accessory').onchange=updateAvatar;$('save-avatar').onclick=()=>{updateAvatar();toast('Avatar aplicado');};
@@ -161,3 +185,4 @@ $('fov').oninput=e=>{settings.fov=Number(e.target.value);if(camera){camera.fov=s
 $('quality').onchange=e=>settings.quality=e.target.value;$('shadows').onchange=e=>settings.shadows=e.target.checked;
 $('weapon-label').textContent='BENGALA-ESPINGARDA';
 document.addEventListener('keydown',e=>{if(e.code==='Digit1')socket.emit('player:weapon','cane');if(e.code==='Digit2')socket.emit('player:weapon','duel');if(e.code==='Digit3')socket.emit('player:weapon','umbrella');if(e.code==='Digit4')socket.emit('player:weapon','clock');if(e.code==='Digit5')socket.emit('player:weapon','candelabra');});
+\ninitAvatarPreview();\n
