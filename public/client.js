@@ -185,4 +185,5 @@ $('fov').oninput=e=>{settings.fov=Number(e.target.value);if(camera){camera.fov=s
 $('quality').onchange=e=>settings.quality=e.target.value;$('shadows').onchange=e=>settings.shadows=e.target.checked;
 $('weapon-label').textContent='BENGALA-ESPINGARDA';
 document.addEventListener('keydown',e=>{if(e.code==='Digit1')socket.emit('player:weapon','cane');if(e.code==='Digit2')socket.emit('player:weapon','duel');if(e.code==='Digit3')socket.emit('player:weapon','umbrella');if(e.code==='Digit4')socket.emit('player:weapon','clock');if(e.code==='Digit5')socket.emit('player:weapon','candelabra');});
-\ninitAvatarPreview();\n
+
+initAvatarPreview();
