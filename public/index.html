@@ -14,6 +14,7 @@
       <button data-panel="play" class="main-button active">JOGAR</button>
       <button data-panel="avatar" class="main-button">MUDAR AVATAR</button>
       <button data-panel="settings" class="main-button">CONFIGURAÇÕES</button>
+      <button data-panel="kills" class="main-button">KILLS</button>
     </nav>
     <section id="panel-play" class="panel">
       <h2>Jogar</h2>
@@ -34,6 +35,16 @@
         <button id="save-avatar">APLICAR AVATAR</button>
       </div></div>
     </section>
+    <section id="panel-kills" class="panel hidden">
+      <h2>Kills — Top 150</h2>
+      <p class="note">Os 150 nomes com mais eliminações no mundo. A Barreira também entra na tabela quando fecha uma eliminação.</p>
+      <div class="leaderboard-wrap">
+        <table class="kills-table" aria-label="Tabela global de eliminações">
+          <thead><tr><th>#</th><th>Jogador</th><th>Kills</th><th>Rank</th><th>Vitórias</th></tr></thead>
+          <tbody id="global-kills-rows"><tr><td colspan="5">A carregar tabela...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
     <section id="panel-settings" class="panel hidden">
       <h2>Configurações</h2>
       <label>Volume geral <input id="master-volume" type="range" min="0" max="100" value="70"></label>
@@ -42,15 +53,15 @@
       <label>Sombras <input id="shadows" type="checkbox" checked></label>
       <label>Campo de visão <input id="fov" type="range" min="55" max="100" value="75"></label>
       <label>Sensibilidade do rato <input id="sensitivity" type="range" min="1" max="20" value="8"></label>
-      <p class="note">Controlos PC: WASD, rato, espaço, Shift, clique esquerdo, Q/E para construir.</p>
+      <p class="note">Controlos PC: WASD, rato, espaço, Shift para correr, clique para atacar, Q/E para construir, R para abrir/fechar portas, F para recursos, G para baús e V para motos.</p>
     </section>
     <footer><span id="connection">A ligar ao servidor...</span><span>v0.1 — PvP</span></footer>
   </main>
   <div id="game" class="hidden">
     <canvas id="world"></canvas>
-    <div class="hud"><div id="health">♥ 100　◆ 50</div><div id="weapon-label">PUNHOS</div><div id="ammo-label">SEM MUNIÇÃO</div><div id="players-alive">SOBREVIVENTES: --</div><div id="resources">MADEIRA 80</div></div><div id="inventory" class="inventory" aria-label="Inventário de armas"></div><div id="drop-banner" class="drop-banner hidden">SALTA DO HELICÓPTERO</div>
+    <div class="hud"><div id="health">♥ 100　◆ 50</div><div id="weapon-label">PUNHOS</div><div id="ammo-label">SEM MUNIÇÃO</div><div id="players-alive">SOBREVIVENTES: --</div><div id="rank-label">NORMAL</div><div id="kills-label">KILLS 0</div><div id="resources">MADEIRA 80</div></div><div id="inventory" class="inventory" aria-label="Inventário de armas"></div><div id="drop-banner" class="drop-banner hidden">SALTA DO HELICÓPTERO</div>
     <div id="crosshair">+</div><div id="toast"></div>
-    <div class="mobile-controls"><div id="stick-zone"><div id="stick"></div></div><div class="mobile-actions"><button data-action="jump">↑</button><button data-action="fire">●</button><button data-action="collect" aria-label="Recolher recurso">✚</button><button data-action="loot" aria-label="Abrir baú">▣</button><button data-action="vehicle" aria-label="Conduzir moto">🏍</button><button data-action="wall">▤</button><button data-action="ramp">↗</button></div></div>
+    <div class="mobile-controls"><div id="stick-zone"><div id="stick"></div></div><div class="mobile-actions"><button data-action="jump">↑</button><button data-action="fire">●</button><button data-action="collect" aria-label="Recolher recurso">✚</button><button data-action="loot" aria-label="Abrir baú">▣</button><button data-action="vehicle" aria-label="Conduzir moto">🏍</button><button data-action="door" aria-label="Abrir ou fechar porta">🚪</button><button data-action="wall">▤</button><button data-action="ramp">↗</button></div></div>
     <div id="game-menu"><button id="exit-match">SAIR DA PARTIDA</button></div><section id="game-result" class="game-result hidden" role="dialog" aria-modal="true"><div class="result-card"><div id="result-kicker" class="result-kicker">THE LAST SURVIVOR</div><h2 id="result-title">VITÓRIA</h2><p id="result-subtitle">A sociedade recordará o teu nome.</p><div class="result-actions"><button id="play-again" class="gold">JOGAR NOVAMENTE</button><button id="result-exit" class="secondary">SAIR DA PARTIDA</button></div></div></section>
   </div>
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js"}}</script>
