@@ -80,6 +80,18 @@ Para produção: separar API/lobby e game hosts, colocar Redis e PostgreSQL geri
 - Inputs de movimento normalizados no servidor; a direção de disparo é comparada com a orientação mais recente aceite.
 - HUD de recursos e controlo tátil para recolha.
 
+## Sistemas de Battle Royale adicionados
+
+- Arena visual de 960 × 960 unidades, com 16 casas, 16 baús partilhados e 8 motas.
+- 48 pickups de materiais por partida; baús entregam armas e munições através de validação do servidor.
+- Inventário de quatro slots, começando apenas com punhos. Troca de arma limitada aos slots realmente ocupados.
+- Disparos com direção frontal alinhada ao eixo local -Z do avatar, validação de cadência/munição e efeitos de projétil visíveis no cliente.
+- Entrada por queda desde um helicóptero; a prancha abre perto do solo para reduzir a velocidade. A física do servidor aplica dano se a velocidade de impacto for demasiado alta.
+- Motos montáveis, com velocidade superior à corrida, posição sincronizada pelo servidor e animação de rodas.
+- Ecrãs de vitória/eliminação e ações para criar novo lobby ou sair da partida.
+
+Controlos: WASD para mover, Shift para correr, Espaço para saltar, rato para apontar, clique para disparar, F para materiais, G para baús, V para montar/desmontar moto, 1–4 para selecionar armas e Q/E para construir.
+
 ## Testes de aceitação
 
 - 2+ clientes reais entram e jogam sem bots.
