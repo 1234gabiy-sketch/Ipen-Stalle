@@ -48,10 +48,10 @@
   </main>
   <div id="game" class="hidden">
     <canvas id="world"></canvas>
-    <div class="hud"><div id="health">♥ 100　◆ 50</div><div id="weapon-label">BENGALA-ESPINGARDA</div><div id="players-alive">SOBREVIVENTES: --</div><div id="resources">MADEIRA 100</div></div>
+    <div class="hud"><div id="health">♥ 100　◆ 50</div><div id="weapon-label">PUNHOS</div><div id="ammo-label">SEM MUNIÇÃO</div><div id="players-alive">SOBREVIVENTES: --</div><div id="resources">MADEIRA 80</div></div><div id="inventory" class="inventory" aria-label="Inventário de armas"></div><div id="drop-banner" class="drop-banner hidden">SALTA DO HELICÓPTERO</div>
     <div id="crosshair">+</div><div id="toast"></div>
-    <div class="mobile-controls"><div id="stick-zone"><div id="stick"></div></div><div class="mobile-actions"><button data-action="jump">↑</button><button data-action="fire">●</button><button data-action="collect" aria-label="Recolher recurso">✚</button><button data-action="wall">▣</button><button data-action="ramp">◢</button></div></div>
-    <div id="game-menu"><button id="exit-match">SAIR DA PARTIDA</button></div>
+    <div class="mobile-controls"><div id="stick-zone"><div id="stick"></div></div><div class="mobile-actions"><button data-action="jump">↑</button><button data-action="fire">●</button><button data-action="collect" aria-label="Recolher recurso">✚</button><button data-action="loot" aria-label="Abrir baú">▣</button><button data-action="vehicle" aria-label="Conduzir moto">🏍</button><button data-action="wall">▤</button><button data-action="ramp">↗</button></div></div>
+    <div id="game-menu"><button id="exit-match">SAIR DA PARTIDA</button></div><section id="game-result" class="game-result hidden" role="dialog" aria-modal="true"><div class="result-card"><div id="result-kicker" class="result-kicker">THE LAST SURVIVOR</div><h2 id="result-title">VITÓRIA</h2><p id="result-subtitle">A sociedade recordará o teu nome.</p><div class="result-actions"><button id="play-again" class="gold">JOGAR NOVAMENTE</button><button id="result-exit" class="secondary">SAIR DA PARTIDA</button></div></div></section>
   </div>
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js"}}</script>
   <script src="/socket.io/socket.io.js"></script>
