@@ -1,0 +1,18 @@
+{
+  "name": "ipen-stalle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ipen Stalle - authoritative multiplayer 3D battle royale prototype",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "check": "node --check server.js && node --check public/client.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "three": "^0.171.0"
+  }
+}
