@@ -27,3 +27,24 @@ Mobile: joystick virtual, botões de salto, tiro, parede e rampa. Recomenda-se o
 Esta é uma base funcional de protótipo, não um lançamento competitivo de produção. A simulação de movimento é autoritativa no servidor, mas ainda não inclui reconciliação de cliente, validação anti-cheat avançada, persistência de contas, matchmaking distribuído, ranking persistente, física Rapier, inventário persistente, navegação/terreno complexo ou testes de carga. As salas e partidas vivem em memória de um único processo; para escalar, migrar estado de matchmaking para Redis e executar instâncias de partida independentes com alocação regional.
 
 O cliente cria personagens com exatamente 11 cubos principais. Acessórios são elementos cosméticos adicionais e não fazem parte da contagem do corpo.
+
+
+## Arsenal aristocrático (balance inicial)
+| Arma | Dano | Cadência | Alcance | Munição inicial | Recuo/identidade |
+|---|---:|---:|---:|---:|---|
+| Bengala-espingarda | 42 | 0,85 s | 48 m | 24 | Recuo alto; rajada curta de impacto |
+| Pistola de duelo | 24 | 0,32 s | 65 m | 48 | Recuo médio; tiro preciso |
+| Guarda-chuva balístico | 70 | 1,4 s | 90 m | 8 | Recuo muito alto; disparo de precisão |
+| Relógio de bolso | +35 escudo | 12 s | Pessoal | 3 | Sem projétil; pulso defensivo |
+| Candelabro | 9 | 0,12 s | 12 m | 80 | Recuo baixo; dano de curta distância |
+
+Geometria visual prevista para a próxima etapa: bengala = haste cilíndrica escura + guarda-mão dourado; pistola = caixa metálica curta + cano + punho; guarda-chuva = haste + oito varetas radiais + tecido cónico; relógio = esfera dourada + corrente; candelabro = base + três braços + chama. Os valores acima são parâmetros de balanceamento de protótipo, não estatísticas finais.
+
+## Próximos marcos para produção
+1. Substituir o movimento simplificado por Rapier 3D e colisão real de cenário/construções.
+2. Implementar autoridade de combate com raycasts, cadência, munição, recuo, linha de visão e validação de origem dos disparos.
+3. Criar pickups físicos de madeira/pedra/metal e inventário com limites.
+4. Adicionar construção com colisão, edição/remoção e validação de sobreposição.
+5. Separar lobby/matchmaker e instâncias de jogo; Redis para presença/filas e alocação regional.
+6. Implementar contas, persistência de estatísticas, ranking, reconexão, rate limiting, anti-cheat e observabilidade.
+7. Automatizar testes unitários, integração com vários clientes e testes de carga antes de abrir servidores públicos.
