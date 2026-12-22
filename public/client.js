@@ -560,28 +560,28 @@ function startGame(data) {
   const ocean=new THREE.Mesh(new THREE.PlaneGeometry(5600,5600),new THREE.MeshStandardMaterial({color:'#123f55',roughness:.24,metalness:.16}));
   ocean.rotation.x=-Math.PI/2; ocean.position.y=-1.1; scene.add(ocean);
   const beach=new THREE.Mesh(new THREE.CircleGeometry(1500,144),new THREE.MeshStandardMaterial({color:'#d2bd8c',roughness:.95}));
-  beach.rotation.x=-Math.PI/2; beach.position.y=-.68; scene.add(beach);
+  beach.rotation.x=-Math.PI/2; beach.position.y=-.12; scene.add(beach);
   const land=new THREE.Mesh(new THREE.CircleGeometry(1405,144),new THREE.MeshStandardMaterial({color:'#688a5b',roughness:.98}));
-  land.rotation.x=-Math.PI/2; land.position.y=-.28; land.receiveShadow=true; scene.add(land);
+  land.rotation.x=-Math.PI/2; land.position.y=0; land.receiveShadow=true; scene.add(land);
   const shore=new THREE.Mesh(new THREE.TorusGeometry(1488,9,8,192),new THREE.MeshStandardMaterial({color:'#b9e8e8',roughness:.32,transparent:true,opacity:.75}));
-  shore.rotation.x=Math.PI/2; shore.position.y=-.35; scene.add(shore);
+  shore.rotation.x=Math.PI/2; shore.position.y=-.04; scene.add(shore);
   const inlandEdge=new THREE.Mesh(new THREE.TorusGeometry(1406,2.5,6,192),new THREE.MeshBasicMaterial({color:'#a7c28c',transparent:true,opacity:.65}));
-  inlandEdge.rotation.x=Math.PI/2; inlandEdge.position.y=-.25; scene.add(inlandEdge);
+  inlandEdge.rotation.x=Math.PI/2; inlandEdge.position.y=.015; scene.add(inlandEdge);
   const lake=new THREE.Group();
   const lakeSurface=new THREE.Mesh(new THREE.CircleGeometry(1,72),new THREE.MeshStandardMaterial({color:'#287f99',roughness:.2,metalness:.18,transparent:true,opacity:.93}));
-  lakeSurface.rotation.x=-Math.PI/2; lakeSurface.scale.set(205,145,1); lakeSurface.position.set(430,-.13,-300); lake.add(lakeSurface);
+  lakeSurface.rotation.x=-Math.PI/2; lakeSurface.scale.set(205,145,1); lakeSurface.position.set(430,.03,-300); lake.add(lakeSurface);
   const lakeRim=new THREE.Mesh(new THREE.TorusGeometry(1,2.5,6,96),new THREE.MeshBasicMaterial({color:'#a6e2df',transparent:true,opacity:.65}));
-  lakeRim.rotation.x=Math.PI/2; lakeRim.scale.set(205,145,1); lakeRim.position.set(430,-.04,-300); lake.add(lakeRim);
+  lakeRim.rotation.x=Math.PI/2; lakeRim.scale.set(205,145,1); lakeRim.position.set(430,.04,-300); lake.add(lakeRim);
   scene.add(lake); scene.userData.lake=lake;
   const riverMat=new THREE.MeshStandardMaterial({color:'#24778e',roughness:.24,metalness:.12,transparent:true,opacity:.92,side:THREE.DoubleSide});
-  const riverPoints=[new THREE.Vector3(-1250,-.12,360),new THREE.Vector3(-900,-.12,300),new THREE.Vector3(-560,-.12,370),new THREE.Vector3(-240,-.12,280),new THREE.Vector3(40,-.12,340),new THREE.Vector3(320,-.12,260)];
+  const riverPoints=[new THREE.Vector3(-1250,.03,360),new THREE.Vector3(-900,.03,300),new THREE.Vector3(-560,.03,370),new THREE.Vector3(-240,.03,280),new THREE.Vector3(40,.03,340),new THREE.Vector3(320,.03,260)];
   const riverCurve=new THREE.CatmullRomCurve3(riverPoints);
   const riverVertices=[],riverIndices=[],riverSegments=100;
   for(let i=0;i<=riverSegments;i++){
     const u=i/riverSegments,point=riverCurve.getPointAt(u),tangent=riverCurve.getTangentAt(u);
     const length=Math.hypot(tangent.x,tangent.z)||1;
     const nx=-tangent.z/length,nz=tangent.x/length;
-    riverVertices.push(point.x+nx*23,-.115,point.z+nz*23,point.x-nx*23,-.115,point.z-nz*23);
+    riverVertices.push(point.x+nx*23,.035,point.z+nz*23,point.x-nx*23,.035,point.z-nz*23);
     if(i<riverSegments){const a=i*2,b=a+1,cc=a+2,d=a+3;riverIndices.push(a,b,cc,b,d,cc);}
   }
   const riverGeometry=new THREE.BufferGeometry();
@@ -597,13 +597,13 @@ function startGame(data) {
   const lineMat=new THREE.MeshBasicMaterial({color:'#d6c78a'});
   for(const [x,z,width,depth] of [[0,0,42,2750],[0,0,2750,42],[-760,-650,22,360],[760,-650,22,360],[-760,650,22,360],[760,650,22,360]]) {
     const road=new THREE.Mesh(new THREE.PlaneGeometry(width,depth),roadMat);
-    road.rotation.x=-Math.PI/2; road.position.set(x,-.17,z); scene.add(road);
+    road.rotation.x=-Math.PI/2; road.position.set(x,.025,z); scene.add(road);
   }
   for(let i=-13;i<=13;i++){
     const markA=new THREE.Mesh(new THREE.PlaneGeometry(1.2,22),lineMat);
-    markA.rotation.x=-Math.PI/2; markA.position.set(0,-.145,i*96); scene.add(markA);
+    markA.rotation.x=-Math.PI/2; markA.position.set(0,.04,i*96); scene.add(markA);
     const markB=new THREE.Mesh(new THREE.PlaneGeometry(22,1.2),lineMat);
-    markB.rotation.x=-Math.PI/2; markB.position.set(i*96,-.145,0); scene.add(markB);
+    markB.rotation.x=-Math.PI/2; markB.position.set(i*96,.04,0); scene.add(markB);
   }
   const trunkMat=new THREE.MeshStandardMaterial({color:'#4b3929',roughness:1});
   const foliage=[new THREE.MeshStandardMaterial({color:'#355c3c',roughness:1}),new THREE.MeshStandardMaterial({color:'#466c42',roughness:1}),new THREE.MeshStandardMaterial({color:'#5c7946',roughness:1})];
@@ -840,7 +840,7 @@ function animate(){
   }
   const zone=scene.userData.zone;
   if(zone){zone.userData.ring.rotation.z+=dt*.15;zone.userData.top.rotation.z-=dt*.1;zone.userData.sparks.rotation.y+=dt*.12;}
-  if(scene.userData.lake)scene.userData.lake.rotation.y+=dt*.008;
+  /* Static shoreline water stays anchored to the map. */
   for(const building of buildingMeshes.values()){
     const door=building.userData.doorHinge;
     if(door){
