@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Server } = require('socket.io');
 const { MAX_PLAYERS, WORLD_LIMIT, ISLAND_RADIUS, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, isTargetInShotArc, shotMuzzlePosition, resolveBuildingCollision, clampToIsland, buildPlacementPosition, canSelectInventorySlot } = require('./lib/game-rules');
-const { leaderboardRows, recordPlayerKill, recordBarrierKill, recordMatchPlayed } = require('./lib/leaderboard');
+const { playerKey, leaderboardRows, recordPlayerKill, recordBarrierKill, recordMatchPlayed } = require('./lib/leaderboard');
 
 const app = express();
 const server = http.createServer(app);
@@ -58,6 +58,15 @@ function publishLeaderboard() {
   const rows = leaderboardRows(leaderboard);
   io.emit('leaderboard:update', rows);
   return rows;
+}
+function hydratePlayerStats(player) {
+  const career = leaderboard.get(playerKey(player.name));
+  if (!career) return player;
+  player.kills = career.kills || 0;
+  player.rankedPoints = career.rankedPoints || 0;
+  player.matchesPlayed = career.matchesPlayed || 0;
+  player.wins = career.wins || 0;
+  return player;
 }
 function recordElimination(match, victim, killer, weapon) {
   if (killer) {
@@ -275,7 +284,7 @@ function createMatch(players, mode) {
     chests: createChests(buildings), bikes: createBikes(), ended: false
   };
   players.forEach((source, index) => {
-    const p = makePlayerState(source, index, MAX_PLAYERS);
+    const p = hydratePlayerStats(makePlayerState(source, index, MAX_PLAYERS));
     prepareDrop(p, index, MAX_PLAYERS);
     match.players.set(p.id, p);
     socketPlayer.set(p.socketId, { matchId: id, playerId: p.id });
@@ -328,7 +337,7 @@ function startRoom(room) {
   if (compatible) {
     compatible.initialPlayers = (compatible.initialPlayers || compatible.players.size) + queue.length;
     for (const p of queue) {
-      const player = makePlayerState(p, compatible.players.size, MAX_PLAYERS);
+      const player = hydratePlayerStats(makePlayerState(p, compatible.players.size, MAX_PLAYERS));
       prepareDrop(player, compatible.players.size, MAX_PLAYERS);
       compatible.players.set(player.id, player);
       socketPlayer.set(player.socketId, { matchId: compatible.id, playerId: player.id });
