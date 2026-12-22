@@ -93,7 +93,7 @@ function createMatch(players, mode) {
     match.players.set(p.id, p);
     socketPlayer.set(p.socketId, { matchId: id, playerId: p.id });
     io.sockets.sockets.get(p.socketId)?.join(id);
-    io.to(p.socketId).emit('match:joined', { matchId: id, mode, selfId: p.id, players: [...match.players.values()].map(playerView), zone: match.zone });
+    io.to(p.socketId).emit('match:joined', { matchId: id, mode, selfId: p.id, players: [...match.players.values()].map(playerView), zone: match.zone, pickups: match.pickups });
   });
   matches.set(id, match);
   io.to(id).emit('match:state', snapshot(match));
