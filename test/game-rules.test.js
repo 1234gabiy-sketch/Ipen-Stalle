@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MAX_PLAYERS,
+  ISLAND_RADIUS,
   makePlayerState,
   normaliseInput,
   movementVelocity,
@@ -11,6 +12,7 @@ const {
   shotMuzzlePosition,
   isTargetInShotArc,
   resolveBuildingCollision,
+  clampToIsland,
   buildPlacementPosition,
   canSelectInventorySlot,
   canCollectPickup,
@@ -135,4 +137,21 @@ test('shot muzzle starts beside the body and ahead of the avatar', () => {
   const turned = shotMuzzlePosition(0, 0, 0, Math.PI / 2);
   assert.ok(turned.x < -1);
   assert.ok(turned.z < -0.3);
+});
+
+test('expanded arena keeps players inside the circular island', () => {
+  assert.equal(ISLAND_RADIUS, 1500);
+  assert.deepEqual(clampToIsland(0, 0), { x: 0, z: 0 });
+  const edge = clampToIsland(2000, 0);
+  assert.ok(Math.hypot(edge.x, edge.z) <= ISLAND_RADIUS - 18 + 1e-8);
+  const diagonal = clampToIsland(1200, 1200);
+  assert.ok(Math.hypot(diagonal.x, diagonal.z) <= ISLAND_RADIUS - 18 + 1e-8);
+});
+
+test('closed house doors block entry until the server opens them', () => {
+  const closed = { x: 0, z: 0, width: 20, depth: 16, doorWidth: 3.4, wallThickness: .75, doorOpen: false };
+  const blocked = resolveBuildingCollision(0, -8.1, [closed], .7);
+  assert.equal(blocked.collided, true);
+  const opened = resolveBuildingCollision(0, -8.1, [{ ...closed, doorOpen: true }], .7);
+  assert.equal(opened.collided, false);
 });
