@@ -7,6 +7,8 @@ const {
   makePlayerState,
   normaliseInput,
   movementVelocity,
+  shotDirection,
+  canSelectInventorySlot,
   canCollectPickup,
   canPlaceStructure
 } = require('../lib/game-rules');
@@ -65,4 +67,23 @@ test('strafe-right remains camera-relative after reversing forward', () => {
   const right = movementVelocity({ forward: 0, strafe: 1, yaw: 0 }, 5.2);
   assert.ok(Math.abs(right.vx - 5.2) < 1e-10);
   assert.ok(Math.abs(right.vz) < 1e-10);
+});
+
+test('shots leave the front of the avatar, not from behind', () => {
+  const facingNorth = shotDirection(0);
+  assert.ok(Math.abs(facingNorth.dx) < 1e-10);
+  assert.ok(Math.abs(facingNorth.dz + 1) < 1e-10);
+  const facingWest = shotDirection(Math.PI / 2);
+  assert.ok(Math.abs(facingWest.dx + 1) < 1e-10);
+  assert.ok(Math.abs(facingWest.dz) < 1e-10);
+});
+
+test('inventory selection is constrained to four occupied weapon slots', () => {
+  const inventory = ['fists', 'duel', null, 'cane'];
+  assert.equal(inventory.length, 4);
+  assert.equal(canSelectInventorySlot(inventory, 0), true);
+  assert.equal(canSelectInventorySlot(inventory, 1), true);
+  assert.equal(canSelectInventorySlot(inventory, 2), false);
+  assert.equal(canSelectInventorySlot(inventory, 4), false);
+  assert.equal(canSelectInventorySlot(['fists'], 0), false);
 });
