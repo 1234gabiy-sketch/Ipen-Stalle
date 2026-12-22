@@ -510,7 +510,7 @@ io.on('connection', socket => {
 });
 
 function updateDropPhysics(match, p, now) {
-  if (p.y <= 0) return;
+  if (p.y <= 0 && p.vy <= 0) return;
   const wasDropping = p.isDropping;
   p.vy -= (wasDropping ? 9.8 : 18) / TICK_RATE;
   p.y += p.vy / TICK_RATE;
