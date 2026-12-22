@@ -8,6 +8,7 @@ const {
   normaliseInput,
   movementVelocity,
   shotDirection,
+  shotMuzzlePosition,
   isTargetInShotArc,
   resolveBuildingCollision,
   buildPlacementPosition,
@@ -124,4 +125,14 @@ test('new construction is placed in front of the player', () => {
   const position = buildPlacementPosition({ x: 0, z: 0 }, 0);
   assert.equal(position.x, 0);
   assert.ok(position.z < 0);
+});
+
+test('shot muzzle starts beside the body and ahead of the avatar', () => {
+  const muzzle = shotMuzzlePosition(0, 0, 0, 0);
+  assert.ok(muzzle.x > 0.3);
+  assert.ok(muzzle.z < -1);
+  assert.ok(muzzle.y > 1.4);
+  const turned = shotMuzzlePosition(0, 0, 0, Math.PI / 2);
+  assert.ok(turned.x < -1);
+  assert.ok(turned.z < -0.3);
 });
