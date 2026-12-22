@@ -79,7 +79,7 @@ function makeCharacter(data) {
     const hip = new THREE.Group(); hip.position.set(side*.17,.72,0); root.add(hip);
     cube(hip, cloth, [.27,.43,.3], [0,-.2,0]);
     const knee = new THREE.Group(); knee.position.set(0,-.4,0); hip.add(knee);
-    cube(knee, dark, [.25,.42,.28], [0,-.2,.02]); cube(knee, dark, [.28,.12,.42], [0,-.4,.08]); legs.push(hip);
+    cube(knee, dark, [.25,.42,.28], [0,-.2,.02]); legs.push(hip);
   }
   // Exactly 11 articulated cubes: head 1, torso 2, arms 4, legs 4.
   const hat = new THREE.Group(); hat.position.set(0,2.2,0); root.add(hat);
@@ -104,7 +104,7 @@ function startGame(data) {
   applyState({players:data.players,zone:data.zone,structures:[]});
   localRig = players.get(selfId)?.group || makeCharacter({id:selfId,name:'Tu',avatar});
   document.addEventListener('pointerlockchange',()=>pointerLocked=document.pointerLockElement===$('world'));
-  $('world').addEventListener('click',()=>{ if (!isTouch()) $('world').requestPointerLock?.(); else fire(); });
+  $('world').addEventListener('click',()=>{ if (!isTouch() && !pointerLocked) $('world').requestPointerLock?.(); else fire(); });
   document.addEventListener('mousemove',e=>{ if(pointerLocked){yaw-=e.movementX*settings.sensitivity;pitch=Math.max(-.7,Math.min(.7,pitch-e.movementY*settings.sensitivity));}});
   document.addEventListener('keydown',e=>{keys.add(e.code); if(e.code==='KeyQ') build('wall'); if(e.code==='KeyE') build('ramp'); if(e.code==='Space') e.preventDefault();});
   document.addEventListener('keyup',e=>keys.delete(e.code));
@@ -126,7 +126,7 @@ function applyState(state) {
   const alive=(state.players||[]).filter(p=>p.alive).length;
   $('players-alive').textContent='SOBREVIVENTES: '+alive;
   const me=(state.players||[]).find(p=>p.id===selfId);
-  if(me){$('health').textContent='♥ '+me.health+'　◆ '+me.shield;$('resources').textContent='MADEIRA '+me.resources?.wood;}
+  if(me){$('health').textContent='♥ '+me.health+'　◆ '+me.shield;$('resources').textContent='MADEIRA '+me.resources?.wood;$('weapon-label').textContent=({cane:'BENGALA-ESPINGARDA',duel:'PISTOLA DE DUELO',umbrella:'GUARDA-CHUVA BALÍSTICO',clock:'RELÓGIO DE BOLSO',candelabra:'CANDELABRO'}[me.weapon]||'ARSENAL');}
   if(state.zone) updateZone(state.zone);
 }
 function updateZone(z){const zone=scene?.userData.zone;if(zone){zone.scale.set(z.radius/150,1,z.radius/150);zone.position.set(z.x,.2,z.z);}}
