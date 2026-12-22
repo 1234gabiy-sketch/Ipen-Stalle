@@ -27,3 +27,18 @@
 .mobile-actions{grid-template-columns:repeat(3,52px)}
 @media(max-width:650px){.inventory{bottom:154px;gap:4px}.inventory-slot{width:57px;min-height:54px;font-size:9px;padding:4px 2px}.inventory-slot .slot-name{font-size:8px}.drop-banner{top:22%;font-size:11px;letter-spacing:.1em}.result-actions button{width:100%}}
 @media(min-width:651px){.inventory{bottom:18px}}
+
+/* Global leaderboard */
+.leaderboard-wrap{overflow:auto;max-height:min(65vh,680px);border:1px solid #55472f;background:#100f0de8}
+.kills-table{width:100%;border-collapse:collapse;min-width:420px;font-variant-numeric:tabular-nums}
+.kills-table th{position:sticky;top:0;background:#292218;color:#d9bd82;text-align:left;font-size:11px;letter-spacing:.13em;padding:12px 10px}
+.kills-table td{padding:10px;border-top:1px solid #393126;color:#e8dfd1;font-size:12px}
+.kills-table tbody tr:nth-child(odd){background:#ffffff08}
+.kills-table td:first-child{width:42px;color:#c8a66a;font-weight:800}
+.kills-table td:nth-child(3){font-weight:900;color:#f1d49a}
+.kills-table .barrier-row td:nth-child(2){color:#7edcff;font-weight:900}
+.rank-chip{display:inline-block;padding:3px 7px;border:1px solid #80683e;color:#e7ca8e;font-size:10px;letter-spacing:.07em}
+.main-options .main-button{min-width:145px}
+.hud #rank-label{color:#8edcff}
+.hud #kills-label{color:#f3d9a1}
+@media(max-width:650px){.main-options .main-button{min-width:calc(50% - 8px)}.kills-table th,.kills-table td{padding:8px 7px;font-size:10px}.mobile-actions{grid-template-columns:repeat(3,52px)}}
