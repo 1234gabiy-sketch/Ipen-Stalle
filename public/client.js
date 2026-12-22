@@ -3,11 +3,18 @@ import * as THREE from 'three';
 const socket = io();
 const $ = id => document.getElementById(id);
 let currentRoom = null, selfId = null, scene, camera, renderer, clock, localRig, currentMode = 'normal';
+let animatedDoors = new Set();
+const mobileDevice = matchMedia('(pointer:coarse)').matches || matchMedia('(max-width: 700px)').matches;
+const lowEndDevice = mobileDevice || (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4;
+const renderStats = { basePixelRatio: 1, currentPixelRatio: 1, startedAt: 0, frames: 0 };
+const playerDrawTarget = new THREE.Vector3();
+const cameraDrawOffset = new THREE.Vector3();
+let mobileBuildType = 'wall';
 let players = new Map(), structures = new Map(), pickupMeshes = new Map(), buildingMeshes = new Map(), chestMeshes = new Map(), bikeMeshes = new Map(), projectiles = [], effects = [];
 let keys = new Set(), yaw = 0, pitch = 0, lastInput = 0, lastCollect = 0, lastLoot = 0;
 let gameActive = false, pointerLocked = false, localState = null, helicopter = null, resultShown = false, inventoryStamp = '';
 let avatar = { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' };
-const settings = { sensitivity: 0.0008, fov: 75, quality: 'medium', shadows: true };
+const settings = { sensitivity: 0.0008, fov: 75, quality: lowEndDevice ? 'low' : 'medium', shadows: !lowEndDevice };
 const WEAPON_NAMES = { fists: 'PUNHOS', cane: 'BENGALA-ESPINGARDA', duel: 'PISTOLA DE DUELO', umbrella: 'GUARDA-CHUVA', candelabra: 'CANDELABRO', revolver: 'REVÓLVER', smg: 'SUBMETRALHADORA', rifle: 'ESPINGARDA TÁTICA', sniper: 'PRECISÃO', shotgun: 'CAÇADEIRA' };
 const AMMO_NAMES = { cane: 'cartuchos', duel: 'balas', umbrella: 'balas pesadas', candelabra: 'cargas', revolver: 'balas', smg: 'balas', rifle: 'balas', sniper: 'balas', shotgun: 'cartuchos' };
 const toast = message => { $('toast').textContent = message; setTimeout(() => { if ($('toast').textContent === message) $('toast').textContent = ''; }, 2300); };
@@ -168,8 +175,8 @@ $('exit-match').onclick = leaveMatchToMenu;
 function box(parent, material, size, pos) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
   mesh.position.set(...pos);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = settings.shadows && settings.quality === 'high';
+  mesh.receiveShadow = false;
   parent.add(mesh);
   return mesh;
 }
@@ -409,15 +416,31 @@ function makeHouse(h) {
     for (let x = -w / 2 + 3; x < w / 2; x += 6) box(g, metalMat, [.22, height, .24], [x, height / 2, -halfD - .04]);
   } else {
     box(g, roofMat, [w + 1.4, .45, d + 1.4], [0, height + .24, 0]);
-    for (let y = 3.5; y < height - 1; y += 3.4) {
-      for (let x = -halfW + 3; x < halfW - 1; x += 8) {
-        box(g, glassMat, [.16, 1.55, .28], [x, y, -halfD - .08]);
-        box(g, glassMat, [.16, 1.55, .28], [x, y, halfD + .08]);
+    const windowTransforms = [];
+    for (let y = 3.5; y < height - 1; y += 5.2) {
+      for (let x = -halfW + 4; x < halfW - 1; x += 10) {
+        windowTransforms.push([x, y, -halfD - .08, .16, 1.55, .28]);
+        windowTransforms.push([x, y, halfD + .08, .16, 1.55, .28]);
       }
-      for (let z = -halfD + 3; z < halfD - 1; z += 8) {
-        box(g, glassMat, [.28, 1.55, .16], [-halfW - .08, y, z]);
-        box(g, glassMat, [.28, 1.55, .16], [halfW + .08, y, z]);
+      for (let z = -halfD + 4; z < halfD - 1; z += 10) {
+        windowTransforms.push([-halfW - .08, y, z, .28, 1.55, .16]);
+        windowTransforms.push([halfW + .08, y, z, .28, 1.55, .16]);
       }
+    }
+    if (windowTransforms.length) {
+      const windowMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), glassMat, windowTransforms.length);
+      const transform = new THREE.Object3D();
+      for (let i = 0; i < windowTransforms.length; i++) {
+        const [x, y, z, sx, sy, sz] = windowTransforms[i];
+        transform.position.set(x, y, z);
+        transform.scale.set(sx, sy, sz);
+        transform.updateMatrix();
+        windowMesh.setMatrixAt(i, transform.matrix);
+      }
+      windowMesh.instanceMatrix.needsUpdate = true;
+      windowMesh.castShadow = false;
+      windowMesh.receiveShadow = false;
+      g.add(windowMesh);
     }
     for (let y = 3.2; y < height; y += 4.8) {
       box(g, trimMat, [w + .4, .16, d + .4], [0, y, 0]);
@@ -429,8 +452,6 @@ function makeHouse(h) {
       beacon.position.y = height + 7.5; g.add(beacon);
     }
   }
-  const lamp = new THREE.PointLight('#f0c77b', type === 'cottage' || type === 'cabin' ? .85 : 1.2, Math.max(16, w));
-  lamp.position.set(0, Math.min(height - 1, 4), 0); g.add(lamp);
   g.position.set(h.x, 0, h.z);
   scene.add(g);
   buildingMeshes.set(h.id, g);
@@ -440,6 +461,7 @@ function setDoorState(id, open) {
   if (!group?.userData.doorHinge) return;
   group.userData.doorOpen = !!open;
   group.userData.doorTarget = open ? -Math.PI / 2 : 0;
+  animatedDoors.add(group);
 }
 function makeChest(c) {
   const g=new THREE.Group();
@@ -518,16 +540,18 @@ function createZoneVisual() {
   const middle=new THREE.Mesh(new THREE.TorusGeometry(1,.018,8,192),new THREE.MeshBasicMaterial({color:'#52cfff',transparent:true,opacity:.8}));
   middle.rotation.x=Math.PI/2;middle.position.y=28;group.add(middle);
   const sparks=new THREE.Group();
-  for(let i=0;i<64;i++){
-    const a=i/64*Math.PI*2;
+  const sparkCount = settings.quality === 'low' ? 18 : settings.quality === 'medium' ? 32 : 64;
+  for(let i=0;i<sparkCount;i++){
+    const a=i/sparkCount*Math.PI*2;
     const material=new THREE.MeshBasicMaterial({color:i%2?'#e4fbff':'#40caff'});
     const spark=new THREE.Mesh(new THREE.SphereGeometry(.12+(i%4)*.035,7,7),material);
     spark.position.set(Math.cos(a),.3+(i%11)*5,Math.sin(a));sparks.add(spark);
   }
   group.add(sparks);
   const rays=new THREE.Group();
-  for(let i=0;i<32;i++){
-    const a=i/32*Math.PI*2;
+  const rayCount = settings.quality === 'low' ? 10 : settings.quality === 'medium' ? 18 : 32;
+  for(let i=0;i<rayCount;i++){
+    const a=i/rayCount*Math.PI*2;
     const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,56,0)]);
     const line=new THREE.Line(geometry,new THREE.LineBasicMaterial({color:'#8ceaff',transparent:true,opacity:.78}));
     line.userData.angle=a;rays.add(line);
@@ -535,28 +559,67 @@ function createZoneVisual() {
   group.add(rays);
   group.userData={wall,ring,top,middle,sparks,rays};scene.add(group);return group;
 }
+function applyRenderQuality() {
+  if (!renderer) return;
+  const ratioByQuality = { low: .78, medium: 1, high: 1.35 };
+  const maxDeviceRatio = settings.quality === 'high' ? 1.5 : settings.quality === 'medium' ? 1.05 : .82;
+  renderStats.basePixelRatio = Math.min(window.devicePixelRatio || 1, maxDeviceRatio) * ratioByQuality[settings.quality];
+  renderStats.currentPixelRatio = Math.min(renderStats.currentPixelRatio || renderStats.basePixelRatio, renderStats.basePixelRatio);
+  renderer.setPixelRatio(renderStats.currentPixelRatio);
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.shadowMap.enabled = settings.shadows && settings.quality === 'high';
+  renderer.shadowMap.type = THREE.BasicShadowMap;
+  renderer.toneMapping = settings.quality === 'high' ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  renderer.toneMappingExposure = 1;
+  if (scene?.userData.sun) {
+    scene.userData.sun.castShadow = renderer.shadowMap.enabled;
+    scene.userData.sun.shadow.mapSize.set(1024, 1024);
+    scene.userData.sun.shadow.needsUpdate = true;
+  }
+}
+function adaptRenderQuality(now) {
+  renderStats.frames++;
+  if (!renderStats.startedAt) renderStats.startedAt = now;
+  const elapsed = now - renderStats.startedAt;
+  if (elapsed < 2200) return;
+  const fps = renderStats.frames * 1000 / elapsed;
+  renderStats.frames = 0;
+  renderStats.startedAt = now;
+  let nextRatio = renderStats.currentPixelRatio;
+  if (fps < 30) nextRatio = Math.max(.55, nextRatio - .12);
+  else if (fps < 40) nextRatio = Math.max(.62, nextRatio - .07);
+  else if (fps > 56) nextRatio = Math.min(renderStats.basePixelRatio, nextRatio + .035);
+  if (Math.abs(nextRatio - renderStats.currentPixelRatio) > .01) {
+    renderStats.currentPixelRatio = nextRatio;
+    renderer.setPixelRatio(nextRatio);
+    renderer.setSize(innerWidth, innerHeight, false);
+  }
+  if (fps < 28 && settings.quality !== 'low' && renderer.shadowMap.enabled) {
+    renderer.shadowMap.enabled = false;
+    toast('Modo desempenho ativado');
+  }
+}
 function startGame(data) {
   gameActive=true; resultShown=false;
   scene=new THREE.Scene();
   scene.background=new THREE.Color('#9ac4cf');
   scene.fog=new THREE.Fog('#9ac4cf',1050,3900);
   camera=new THREE.PerspectiveCamera(settings.fov,innerWidth/innerHeight,.1,5200);
-  if(!renderer) renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:settings.quality!=='low',powerPreference:'high-performance'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,settings.quality==='high'?1.8:settings.quality==='medium'?1.3:1));
-  renderer.setSize(innerWidth,innerHeight);
+  if(!renderer) renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:!lowEndDevice,powerPreference:'high-performance',stencil:false,depth:true});
   renderer.outputColorSpace=THREE.SRGBColorSpace;
-  renderer.toneMapping=THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure=1.08;
-  renderer.shadowMap.enabled=settings.shadows;
-  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  applyRenderQuality();
+  renderStats.startedAt=0; renderStats.frames=0;
+  animatedDoors.clear();
   scene.add(new THREE.HemisphereLight('#d9f4ff','#344333',2.25));
   const sun=new THREE.DirectionalLight('#fff1d2',3.1);
   sun.position.set(520,780,360); sun.castShadow=settings.shadows;
-  sun.shadow.mapSize.set(2048,2048);
-  sun.shadow.camera.left=-1700; sun.shadow.camera.right=1700;
-  sun.shadow.camera.top=1700; sun.shadow.camera.bottom=-1700;
-  sun.shadow.camera.near=10; sun.shadow.camera.far=2400;
+  sun.castShadow=renderer.shadowMap.enabled;
+  sun.shadow.mapSize.set(1024,1024);
+  sun.shadow.camera.left=-1100; sun.shadow.camera.right=1100;
+  sun.shadow.camera.top=1100; sun.shadow.camera.bottom=-1100;
+  sun.shadow.camera.near=10; sun.shadow.camera.far=2200;
   scene.add(sun);
+  scene.userData.sun=sun;
   const ocean=new THREE.Mesh(new THREE.PlaneGeometry(5600,5600),new THREE.MeshStandardMaterial({color:'#123f55',roughness:.24,metalness:.16}));
   ocean.rotation.x=-Math.PI/2; ocean.position.y=-1.1; scene.add(ocean);
   const beach=new THREE.Mesh(new THREE.CircleGeometry(1500,144),new THREE.MeshStandardMaterial({color:'#d2bd8c',roughness:.95}));
@@ -606,20 +669,34 @@ function startGame(data) {
     markB.rotation.x=-Math.PI/2; markB.position.set(i*96,.04,0); scene.add(markB);
   }
   const trunkMat=new THREE.MeshStandardMaterial({color:'#4b3929',roughness:1});
-  const foliage=[new THREE.MeshStandardMaterial({color:'#355c3c',roughness:1}),new THREE.MeshStandardMaterial({color:'#466c42',roughness:1}),new THREE.MeshStandardMaterial({color:'#5c7946',roughness:1})];
-  for(let i=0;i<340;i++){
+  const foliageMat=new THREE.MeshStandardMaterial({color:'#466c42',roughness:1});
+  const treeCount=settings.quality==='low'?105:settings.quality==='medium'?175:260;
+  const treeInstances=[];
+  for(let i=0;i<treeCount;i++){
     const angle=Math.random()*Math.PI*2;
     const radius=260+Math.sqrt(Math.random())*1080;
     const x=Math.cos(angle)*radius,z=Math.sin(angle)*radius;
     const nearDistrict=[[-760,-650],[760,-650],[-760,650],[760,650],[0,760],[0,-760]].some(([cx,cz])=>Math.abs(x-cx)<175&&Math.abs(z-cz)<165);
     if(nearDistrict||Math.hypot(x,z)>1350||Math.hypot(x,z)<310)continue;
-    const h=7+Math.random()*16;
-    const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.3,.55,h,7),trunkMat);
-    trunk.position.set(x,h/2,z); trunk.castShadow=true; scene.add(trunk);
-    const crown=new THREE.Mesh(new THREE.ConeGeometry(3+Math.random()*2,6+Math.random()*6,8),foliage[i%foliage.length]);
-    crown.position.set(x,h+2.5,z); crown.castShadow=true; scene.add(crown);
+    treeInstances.push({x,z,height:7+Math.random()*16,crown:3+Math.random()*2});
   }
-  players.clear(); structures.clear(); pickupMeshes.clear(); buildingMeshes.clear(); chestMeshes.clear(); bikeMeshes.clear(); projectiles=[]; effects=[]; localState=null; helicopter=null;
+  if(treeInstances.length){
+    const transform=new THREE.Object3D();
+    const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.3,.55,1,6),trunkMat,treeInstances.length);
+    const crowns=new THREE.InstancedMesh(new THREE.ConeGeometry(1,1,6),foliageMat,treeInstances.length);
+    for(let i=0;i<treeInstances.length;i++){
+      const tree=treeInstances[i];
+      transform.position.set(tree.x,tree.height/2,tree.z);
+      transform.scale.set(1,tree.height,1); transform.updateMatrix(); trunks.setMatrixAt(i,transform.matrix);
+      transform.position.set(tree.x,tree.height+2.5,tree.z);
+      transform.scale.set(tree.crown,6+Math.random()*6,tree.crown); transform.updateMatrix(); crowns.setMatrixAt(i,transform.matrix);
+    }
+    trunks.instanceMatrix.needsUpdate=true; crowns.instanceMatrix.needsUpdate=true;
+    trunks.castShadow=renderer.shadowMap.enabled; crowns.castShadow=renderer.shadowMap.enabled;
+    trunks.receiveShadow=false; crowns.receiveShadow=false;
+    scene.add(trunks,crowns);
+  }
+  players.clear(); structures.clear(); pickupMeshes.clear(); buildingMeshes.clear(); chestMeshes.clear(); bikeMeshes.clear(); animatedDoors.clear(); projectiles=[]; effects=[]; localState=null; helicopter=null;
   if(Array.isArray(data.buildings)) data.buildings.forEach(makeHouse);
   if(Array.isArray(data.chests)) data.chests.forEach(makeChest);
   if(Array.isArray(data.bikes)) data.bikes.forEach(createBike);
@@ -818,7 +895,7 @@ function animate(){
   for(const[id,entry]of players){
     const p=entry.target,g=entry.group;
     const drawY=p.y+(p.vehicleId ? .35 : 0);
-    g.position.lerp(new THREE.Vector3(p.x,drawY,p.z),.36);
+    g.position.lerp(playerDrawTarget.set(p.x,drawY,p.z),.36);
     g.rotation.y=p.yaw;
     if(p.boardDeployed&&p.isDropping&&!g.userData.boardMesh){g.userData.boardMesh=makeBoard();g.add(g.userData.boardMesh);}
     if((!p.boardDeployed||!p.isDropping)&&g.userData.boardMesh){g.remove(g.userData.boardMesh);g.userData.boardMesh=null;}
@@ -841,20 +918,22 @@ function animate(){
   const zone=scene.userData.zone;
   if(zone){zone.userData.ring.rotation.z+=dt*.15;zone.userData.top.rotation.z-=dt*.1;zone.userData.sparks.rotation.y+=dt*.12;}
   /* Static shoreline water stays anchored to the map. */
-  for(const building of buildingMeshes.values()){
+  for(const building of animatedDoors){
     const door=building.userData.doorHinge;
-    if(door){
-      const target=building.userData.doorTarget||0;
-      door.rotation.y=THREE.MathUtils.lerp(door.rotation.y,target,Math.min(1,dt*7));
-    }
+    if(!door){animatedDoors.delete(building);continue;}
+    const target=building.userData.doorTarget||0;
+    door.rotation.y=THREE.MathUtils.lerp(door.rotation.y,target,Math.min(1,dt*7));
+    if(Math.abs(door.rotation.y-target)<.012){door.rotation.y=target;animatedDoors.delete(building);}
   }
   const me=players.get(selfId)?.group;
   if(me){
     const riding=!!localState?.vehicleId;
-    const offset=new THREE.Vector3(Math.sin(yaw)*(riding?8.5:5.8),riding?4.3:3.3+pitch*2,Math.cos(yaw)*(riding?8.5:5.8));
-    camera.position.lerp(me.position.clone().add(offset),.14);
+    cameraDrawOffset.set(Math.sin(yaw)*(riding?8.5:5.8),riding?4.3:3.3+pitch*2,Math.cos(yaw)*(riding?8.5:5.8));
+    playerDrawTarget.copy(me.position).add(cameraDrawOffset);
+    camera.position.lerp(playerDrawTarget,.14);
     camera.lookAt(me.position.x,me.position.y+(riding?1.5:1.3),me.position.z);
   }
+  adaptRenderQuality(performance.now());
   renderer.render(scene,camera);
 }
 function setupMobile(){
@@ -911,6 +990,8 @@ function updateAvatar(){avatar={skin:$('skin-color').value,outfit:$('outfit-colo
 $('skin-color').oninput=updateAvatar;$('outfit-color').oninput=updateAvatar;$('accessory').onchange=updateAvatar;$('save-avatar').onclick=()=>{updateAvatar();toast('Avatar aplicado');};
 $('sensitivity').oninput=e=>settings.sensitivity=Number(e.target.value)/10000;
 $('fov').oninput=e=>{settings.fov=Number(e.target.value);if(camera){camera.fov=settings.fov;camera.updateProjectionMatrix();}};
-$('quality').onchange=e=>settings.quality=e.target.value;$('shadows').onchange=e=>settings.shadows=e.target.checked;
+$('quality').value=settings.quality;$('shadows').checked=settings.shadows;
+$('quality').onchange=e=>{settings.quality=e.target.value;settings.shadows=settings.quality==='high'&&$('shadows').checked;if(renderer)applyRenderQuality();};
+$('shadows').onchange=e=>{settings.shadows=e.target.checked;if(renderer)applyRenderQuality();};
 $('weapon-label').textContent='PUNHOS';
 initAvatarPreview();
