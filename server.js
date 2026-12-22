@@ -4,7 +4,7 @@ const express = require('express');
 const http = require('node:http');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { Server } = require('socket.io');
-const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, canSelectInventorySlot } = require('./lib/game-rules');
+const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, isTargetInShotArc, resolveBuildingCollision, buildPlacementPosition, canSelectInventorySlot } = require('./lib/game-rules');
 
 const app = express();
 const server = http.createServer(app);
@@ -109,7 +109,7 @@ function createBuildings() {
       const width = 17 + (index % 3) * 2;
       const depth = 15 + (index % 2) * 3;
       buildings.push({
-        id: 'house-' + index++, x, z, width, depth,
+        id: 'house-' + index++, x, z, width, depth, doorWidth: 3.4, wallThickness: 0.75,
         wall: ['#c5ad8b', '#a8a08a', '#b98b6f', '#9d9a83'][index % 4],
         roof: ['#57382f', '#4b4d50', '#6a4937'][index % 3],
         style: index % 3
@@ -120,7 +120,7 @@ function createBuildings() {
 }
 function createChests(buildings) {
   return buildings.map((house, index) => ({
-    id: 'chest-' + index, x: house.x + house.width * 0.65, z: house.z + house.depth * 0.55,
+    id: 'chest-' + index, x: house.x + house.width * 0.18, z: house.z + house.depth * 0.18,
     opened: false,
     loot: {
       weapon: LOOT_WEAPONS[(index * 7 + 1) % LOOT_WEAPONS.length],
@@ -310,8 +310,10 @@ io.on('connection', socket => {
     p.yaw = safeInput.yaw;
     const velocity = movementVelocity(safeInput, speed);
     p.vx = velocity.vx; p.vz = velocity.vz;
-    p.x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.x + p.vx / TICK_RATE));
-    p.z = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.z + p.vz / TICK_RATE));
+    const nextX = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.x + p.vx / TICK_RATE));
+    const nextZ = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.z + p.vz / TICK_RATE));
+    const collided = resolveBuildingCollision(nextX, nextZ, match?.buildings || [], riding ? 1.05 : 0.72);
+    p.x = collided.x; p.z = collided.z;
     if (riding) { riding.x = p.x; riding.z = p.z; riding.yaw = p.yaw; }
     if (safeInput.jump && p.y <= 0.001 && !p.isDropping && !riding) p.vy = 6.5;
   });
@@ -343,13 +345,15 @@ io.on('connection', socket => {
     if (spec.ammoType && p.ammo[spec.ammoType] <= 0) return;
     const direction = Number(payload?.yaw);
     if (!Number.isFinite(direction) || Math.abs(Math.atan2(Math.sin(direction - p.yaw), Math.cos(direction - p.yaw))) > 0.35) return;
+    // The accepted aim becomes the authoritative facing direction for this attack.
+    p.yaw = direction;
 
     p.lastShot = now;
     if (spec.ammoType) p.ammo[spec.ammoType]--;
-    const { dx, dz } = shotDirection(direction);
+    const { dx, dz } = shotDirection(p.yaw);
     const shot = {
       id: randomUUID(), ownerId: p.id, weapon: p.weapon,
-      x: p.x + dx * 0.78, y: p.y + 1.28, z: p.z + dz * 0.78,
+      x: p.x + dx * 1.05, y: p.y + 1.35, z: p.z + dz * 1.05,
       dx, dz, range: spec.range, createdAt: now
     };
     const ref = socketPlayer.get(socket.id);
@@ -359,11 +363,9 @@ io.on('connection', socket => {
     let target = null, best = spec.range;
     for (const other of match.players.values()) {
       if (other.id === p.id || !other.alive || other.isDropping || other.vehicleId) continue;
-      const tx = other.x - p.x, tz = other.z - p.z, distance = Math.hypot(tx, tz);
-      const angle = Math.atan2(-tx, -tz);
-      const diff = Math.atan2(Math.sin(angle - direction), Math.cos(angle - direction));
-      const targetRadius = p.weapon === 'fists' ? 0.9 : 0.18;
-      if (distance < best && Math.abs(diff) < Math.max(spec.spread, targetRadius / Math.max(1, distance))) {
+      const distance = Math.hypot(other.x - p.x, other.z - p.z);
+      const targetRadius = p.weapon === 'fists' ? 0.9 : 0.25;
+      if (distance < best && isTargetInShotArc(p.x, p.z, other.x, other.z, p.yaw, spec.range, spec.spread, targetRadius)) {
         best = distance; target = other;
       }
     }
@@ -448,17 +450,23 @@ io.on('connection', socket => {
     }
   });
 
-  socket.on('build:place', payload => {
+  socket.on('build:place', (payload, ack = () => {}) => {
     const p = getPlayer(socket);
-    if (!p || !p.alive || !payload || p.vehicleId || p.isDropping) return;
+    const ref = socketPlayer.get(socket.id);
+    const match = ref?.matchId ? matches.get(ref.matchId) : null;
+    if (!p || !p.alive || !payload || !match || p.vehicleId || p.isDropping) return ack({ ok: false, error: 'Não podes construir agora.' });
     const type = payload.type;
+    const yaw = Number(payload.yaw);
     const now = Date.now();
-    if (!canPlaceStructure(p, type, payload.yaw, WORLD_LIMIT) || now - p.lastBuildAt < 350) return;
-    const structure = { id: randomUUID(), owner: p.id, type, x: p.x + Math.sin(payload.yaw) * 3, z: p.z + Math.cos(payload.yaw) * 3, yaw: payload.yaw, health: 250 };
+    if (!Number.isFinite(yaw) || Math.abs(Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw))) > 0.4) return ack({ ok: false, error: 'Vira-te para o local de construção.' });
+    if (!canPlaceStructure(p, type, yaw, WORLD_LIMIT, match.buildings, match.structures) || now - p.lastBuildAt < 350) return ack({ ok: false, error: 'Local bloqueado ou materiais insuficientes.' });
+    const position = buildPlacementPosition(p, yaw);
+    const structure = { id: randomUUID(), owner: p.id, type, x: position.x, z: position.z, yaw, health: 250 };
     p.resources.wood -= 10;
     p.lastBuildAt = now;
-    const match = matches.get(socketPlayer.get(socket.id).matchId);
-    match.structures.push(structure); io.to(match.id).emit('build:placed', structure);
+    match.structures.push(structure);
+    io.to(match.id).emit('build:placed', structure);
+    ack({ ok: true, structure, resources: p.resources });
   });
 
   socket.on('pickup:collect', (payload = {}, ack = () => {}) => {
