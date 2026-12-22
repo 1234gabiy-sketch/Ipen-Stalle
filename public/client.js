@@ -264,6 +264,10 @@ function makeCharacter(data) {
         const kick = this.recoil > 0 ? Math.sin(this.recoil*Math.PI)*.34 : 0;
         this.weaponMesh.rotation.x = this.weaponMesh.userData.baseRotation - kick;
         this.recoil = Math.max(0,this.recoil-.11);
+      } else if (this.recoil > 0) {
+        arms[1].rotation.x = -1.35;
+        arms[1].rotation.z = -.18;
+        this.recoil = Math.max(0,this.recoil-.16);
       }
     }
   };
@@ -508,7 +512,7 @@ function showShot(shot){
   const end=start.clone().addScaledVector(dir,length);
   const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([start,end]),new THREE.LineBasicMaterial({color,transparent:true,opacity:.9}));
   scene.add(line);
-  const flash=new THREE.Mesh(new THREE.SphereGeometry(.16,8,8),new THREE.MeshBasicMaterial({color}));
+  const flash=new THREE.Mesh(new THREE.SphereGeometry(.16,8,8),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95}));
   flash.position.copy(start);scene.add(flash);
   projectiles.push({line,flash,life:0,duration:shot.weapon==='fists'?.09:.16});
 }
