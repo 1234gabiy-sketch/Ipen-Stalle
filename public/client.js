@@ -706,7 +706,7 @@ function startGame(data) {
   if(me){localState=me;yaw=me.yaw||0;localRig=players.get(selfId)?.group;}
   helicopter=me?createHelicopter(me):null;
   $('drop-banner').classList.remove('hidden'); $('drop-banner').textContent='SALTA DO HELICÓPTERO';
-  $('world').onclick=()=>{if(!isTouch()&&!pointerLocked){$('world').requestPointerLock?.();}else fire();};
+  $('world').onclick=()=>{if(!isTouch()){if(!pointerLocked)$('world').requestPointerLock?.();else fire();}};
   animate();
 }
 function isTouch(){return matchMedia('(pointer:coarse)').matches;}
@@ -980,12 +980,15 @@ function setupMobile(){
     const dy=Math.max(-42,Math.min(42,e.clientY-moveOrigin.y));
     stick.style.transform='translate('+dx+'px,'+dy+'px)';
     movementKeys.forEach(k=>keys.delete(k));
+    keys.delete('ShiftLeft');
     if(dy<-10)keys.add('KeyW');if(dy>10)keys.add('KeyS');
     if(dx<-10)keys.add('KeyA');if(dx>10)keys.add('KeyD');
+    if(Math.hypot(dx,dy)>32)keys.add('ShiftLeft');
   });
   const stopMove=()=>{
     moving=false;stick.style.transform='';
     movementKeys.forEach(k=>keys.delete(k));
+    keys.delete('ShiftLeft');
   };
   zone.addEventListener('pointerup',stopMove);
   zone.addEventListener('pointercancel',stopMove);
