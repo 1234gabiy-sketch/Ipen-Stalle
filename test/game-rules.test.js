@@ -1,0 +1,51 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  MAX_PLAYERS,
+  makePlayerState,
+  normaliseInput,
+  canCollectPickup,
+  canPlaceStructure
+} = require('../lib/game-rules');
+
+test('match slots are capped at twenty human players', () => {
+  assert.equal(MAX_PLAYERS, 20);
+});
+
+test('all matchmaking paths receive a complete movement state', () => {
+  const player = makePlayerState({ id: 'p1', socketId: 's1', name: 'Tester' }, 4);
+  assert.equal(player.y, 0);
+  assert.equal(player.vy, 0);
+  assert.equal(player.vx, 0);
+  assert.equal(player.vz, 0);
+  assert.equal(player.alive, true);
+  assert.deepEqual(player.resources, { wood: 100, stone: 50, metal: 0 });
+});
+
+test('movement input is bounded and non-finite fields are rejected safely', () => {
+  const input = normaliseInput({ forward: 20, strafe: -20, yaw: NaN, sprint: 1, jump: true }, 0.75);
+  assert.equal(input.forward, 1);
+  assert.equal(input.strafe, -1);
+  assert.equal(input.yaw, 0.75);
+  assert.equal(input.sprint, false);
+  assert.equal(input.jump, true);
+});
+
+test('pickup collection requires a valid resource and server-side proximity', () => {
+  const player = { x: 0, z: 0 };
+  assert.equal(canCollectPickup(player, { resource: 'wood', amount: 20, x: 2, z: 1 }), true);
+  assert.equal(canCollectPickup(player, { resource: 'wood', amount: 20, x: 4, z: 0 }), false);
+  assert.equal(canCollectPickup(player, { resource: 'gold', amount: 20, x: 0, z: 0 }), false);
+  assert.equal(canCollectPickup(player, { resource: 'stone', amount: -1, x: 0, z: 0 }), false);
+});
+
+test('construction validates material, geometry and arena bounds', () => {
+  const player = { x: 0, z: 0, resources: { wood: 10 } };
+  assert.equal(canPlaceStructure(player, 'wall', 0), true);
+  assert.equal(canPlaceStructure(player, 'ramp', Infinity), false);
+  assert.equal(canPlaceStructure({ ...player, resources: { wood: 9 } }, 'wall', 0), false);
+  assert.equal(canPlaceStructure({ ...player, x: 179, resources: { wood: 10 } }, 'wall', Math.PI / 2), false);
+  assert.equal(canPlaceStructure(player, 'unknown', 0), false);
+});
