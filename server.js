@@ -170,7 +170,7 @@ function createMatch(players, mode) {
   const id = randomUUID();
   const buildings = createBuildings();
   const match = {
-    id, mode, players: new Map(), startedAt: Date.now(),
+    id, mode, players: new Map(), initialPlayers: players.length, startedAt: Date.now(),
     zone: { x: 0, z: 0, radius: 390, nextAt: Date.now() + 60000, phase: 0 },
     structures: [], pickups: createWorldPickups(), buildings,
     chests: createChests(buildings), bikes: createBikes(), ended: false
@@ -204,7 +204,7 @@ function sendPlayerInventory(socket, p) {
   });
 }
 function finishIfNeeded(match) {
-  if (match.ended || match.players.size < MIN_PLAYERS) return;
+  if (match.ended || (match.initialPlayers || match.players.size) < MIN_PLAYERS) return;
   const alive = [...match.players.values()].filter(p => p.alive);
   if (alive.length <= 1) {
     match.ended = true;
@@ -223,6 +223,7 @@ function startRoom(room) {
   rooms.delete(room.id);
   const compatible = [...matches.values()].find(m => !m.ended && m.mode === room.mode && m.players.size + queue.length <= MAX_PLAYERS);
   if (compatible) {
+    compatible.initialPlayers = (compatible.initialPlayers || compatible.players.size) + queue.length;
     for (const p of queue) {
       const player = makePlayerState(p, compatible.players.size, MAX_PLAYERS);
       prepareDrop(player, compatible.players.size, MAX_PLAYERS);
