@@ -96,11 +96,13 @@ function createMatch(players, mode) {
     io.to(p.socketId).emit('match:joined', { matchId: id, mode, selfId: p.id, players: [...match.players.values()].map(playerView), zone: match.zone, pickups: match.pickups });
   });
   matches.set(id, match);
-  io.to(id).emit('match:state', snapshot(match));
+  io.to(id).emit('match:state', snapshot(match, true));
   return match;
 }
-function snapshot(match) {
-  return { players: [...match.players.values()].map(playerView), zone: match.zone, structures: match.structures, pickups: match.pickups, mode: match.mode };
+function snapshot(match, includePickups = false) {
+  const state = { players: [...match.players.values()].map(playerView), zone: match.zone, structures: match.structures, mode: match.mode };
+  if (includePickups) state.pickups = match.pickups;
+  return state;
 }
 function startRoom(room) {
   if (room.status !== 'lobby' || room.players.size < MIN_PLAYERS || ![...room.players.values()].every(p => p.ready)) return false;
@@ -118,7 +120,7 @@ function startRoom(room) {
       io.sockets.sockets.get(player.socketId)?.join(compatible.id);
       io.to(player.socketId).emit('match:joined', { matchId: compatible.id, mode: compatible.mode, selfId: player.id, players: [...compatible.players.values()].map(playerView), zone: compatible.zone, pickups: compatible.pickups });
     }
-    io.to(compatible.id).emit('match:state', snapshot(compatible));
+    io.to(compatible.id).emit('match:state', snapshot(compatible, true));
   } else createMatch(queue, room.mode);
   emitRooms();
   return true;
