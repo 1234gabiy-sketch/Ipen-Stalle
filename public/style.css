@@ -42,3 +42,72 @@
 .hud #rank-label{color:#8edcff}
 .hud #kills-label{color:#f3d9a1}
 @media(max-width:650px){.main-options .main-button{min-width:calc(50% - 8px)}.kills-table th,.kills-table td{padding:8px 7px;font-size:10px}.mobile-actions{grid-template-columns:repeat(3,52px)}}
+
+/* Mobile: one compact action pad, plus the movement joystick. */
+@media (hover:none),(pointer:coarse){
+  .mobile-controls{
+    display:flex;
+    bottom:max(14px,env(safe-area-inset-bottom));
+    left:12px;
+    right:12px;
+    align-items:flex-end;
+    gap:10px;
+  }
+  #stick-zone{
+    width:112px;
+    height:112px;
+    flex:0 0 112px;
+    border-radius:50%;
+    touch-action:none;
+    background:#10182088;
+    border:1px solid #d5e0e866;
+  }
+  #stick{width:46px;height:46px;left:32px;top:32px;background:#d9e3edaa}
+  .mobile-actions{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(68px,78px));
+    grid-template-rows:repeat(2,66px);
+    gap:8px;
+    margin-left:auto;
+    pointer-events:auto;
+  }
+  .mobile-actions button{
+    width:100%;
+    height:66px;
+    min-width:0;
+    border-radius:15px;
+    padding:5px 3px;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    gap:1px;
+    border:1px solid #ffffff55;
+    background:#101820e8;
+    box-shadow:0 4px 14px #0008;
+    touch-action:none;
+    user-select:none;
+    -webkit-user-select:none;
+  }
+  .mobile-actions button .control-symbol{font-size:21px;line-height:1.05}
+  .mobile-actions button strong{font-size:9px;letter-spacing:.06em;line-height:1.1}
+  .mobile-actions button small{font-size:8px;line-height:1;color:#f5d89c}
+  .mobile-actions button[data-action=fire]{background:#8c3029ed;border-color:#e88e7c}
+  .mobile-actions button[data-action=build]{background:#73552bed;border-color:#c8a66a}
+  .mobile-actions button[data-action=activate]{background:#23536bed;border-color:#7eb9d1}
+  .mobile-actions button[data-action=jump]{background:#285b42ed;border-color:#7ec69a}
+  .mobile-actions button:active{transform:scale(.96);filter:brightness(1.25)}
+  .inventory{bottom:158px;gap:3px}
+  .inventory-slot{width:52px;min-height:48px}
+  #game-menu button{font-size:8px;padding:7px 8px}
+  .hud{gap:4px;max-width:170px}
+  .hud div{font-size:9px;padding:4px 6px}
+}
+@media (max-width:390px) and (hover:none){
+  #stick-zone{width:96px;height:96px;flex-basis:96px}
+  #stick{left:25px;top:25px}
+  .mobile-actions{grid-template-columns:repeat(2,66px);grid-template-rows:repeat(2,60px);gap:6px}
+  .mobile-actions button{height:60px;border-radius:12px}
+  .mobile-actions button strong{font-size:8px}
+  .inventory-slot{width:47px}
+}
