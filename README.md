@@ -48,3 +48,7 @@ Geometria visual prevista para a próxima etapa: bengala = haste cilíndrica esc
 5. Separar lobby/matchmaker e instâncias de jogo; Redis para presença/filas e alocação regional.
 6. Implementar contas, persistência de estatísticas, ranking, reconexão, rate limiting, anti-cheat e observabilidade.
 7. Automatizar testes unitários, integração com vários clientes e testes de carga antes de abrir servidores públicos.
+
+## Arquitetura e roadmap
+
+Consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) para as responsabilidades dos serviços, regras de matchmaking, autoridade, segurança, testes de aceitação e roadmap de produção. O corpo do avatar usa 11 cubos; os acessórios foram alterados para geometrias não cúbicas para preservar essa contagem.
