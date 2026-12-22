@@ -4,7 +4,7 @@ const express = require('express');
 const http = require('node:http');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { Server } = require('socket.io');
-const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, isTargetInShotArc, resolveBuildingCollision, buildPlacementPosition, canSelectInventorySlot } = require('./lib/game-rules');
+const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, isTargetInShotArc, shotMuzzlePosition, resolveBuildingCollision, buildPlacementPosition, canSelectInventorySlot } = require('./lib/game-rules');
 
 const app = express();
 const server = http.createServer(app);
@@ -351,9 +351,10 @@ io.on('connection', socket => {
     p.lastShot = now;
     if (spec.ammoType) p.ammo[spec.ammoType]--;
     const { dx, dz } = shotDirection(p.yaw);
+    const muzzle = shotMuzzlePosition(p.x, p.y, p.z, p.yaw);
     const shot = {
       id: randomUUID(), ownerId: p.id, weapon: p.weapon,
-      x: p.x + dx * 1.05, y: p.y + 1.35, z: p.z + dz * 1.05,
+      x: muzzle.x, y: muzzle.y, z: muzzle.z,
       dx, dz, range: spec.range, createdAt: now
     };
     const ref = socketPlayer.get(socket.id);
