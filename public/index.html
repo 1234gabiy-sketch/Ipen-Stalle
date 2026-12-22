@@ -53,7 +53,7 @@
       <label>Sombras <input id="shadows" type="checkbox" checked></label>
       <label>Campo de visão <input id="fov" type="range" min="55" max="100" value="75"></label>
       <label>Sensibilidade do rato <input id="sensitivity" type="range" min="1" max="20" value="8"></label>
-      <p class="note">Controlos PC: WASD, rato, espaço, Shift para correr, clique para atacar, Q/E para construir, R para abrir/fechar portas, F para recursos, G para baús e V para motos.</p>
+      <p class="note">Controlos: WASD para mover, rato para apontar e os botões ATIRAR, CONSTRUIR, ATIVAR e SALTAR no ecrã. Os atalhos Q/E, R, F/G e V continuam disponíveis no PC.</p>
     </section>
     <footer><span id="connection">A ligar ao servidor...</span><span>v0.1 — PvP</span></footer>
   </main>
@@ -61,7 +61,7 @@
     <canvas id="world"></canvas>
     <div class="hud"><div id="health">♥ 100　◆ 50</div><div id="weapon-label">PUNHOS</div><div id="ammo-label">SEM MUNIÇÃO</div><div id="players-alive">SOBREVIVENTES: --</div><div id="rank-label">NORMAL</div><div id="kills-label">KILLS 0</div><div id="resources">MADEIRA 80</div></div><div id="inventory" class="inventory" aria-label="Inventário de armas"></div><div id="drop-banner" class="drop-banner hidden">SALTA DO HELICÓPTERO</div>
     <div id="crosshair">+</div><div id="toast"></div>
-    <div class="mobile-controls" aria-label="Controlos móveis"><div id="stick-zone" aria-label="Movimento"><div id="stick"></div></div><div class="mobile-actions"><button data-action="fire" aria-label="Atirar"><span class="control-symbol">◎</span><strong>ATIRAR</strong></button><button data-action="build" aria-label="Construir"><span class="control-symbol">⚒</span><strong>CONSTRUIR</strong><small id="build-type">PAREDE</small></button><button data-action="activate" aria-label="Ativar"><span class="control-symbol">✋</span><strong>ATIVAR</strong></button><button data-action="jump" aria-label="Saltar"><span class="control-symbol">↑</span><strong>SALTAR</strong></button></div></div>
+    <div class="mobile-controls" aria-label="Controlos de ação"><div id="stick-zone" aria-label="Movimento"><div id="stick"></div></div><div class="mobile-actions"><button data-action="fire" aria-label="Atirar"><span class="control-symbol">◎</span><strong>ATIRAR</strong></button><button data-action="build" aria-label="Construir"><span class="control-symbol">⚒</span><strong>CONSTRUIR</strong><small id="build-type">PAREDE</small></button><button data-action="activate" aria-label="Ativar"><span class="control-symbol">✋</span><strong>ATIVAR</strong></button><button data-action="jump" aria-label="Saltar"><span class="control-symbol">↑</span><strong>SALTAR</strong></button></div></div>
     <div id="game-menu"><button id="exit-match">SAIR DA PARTIDA</button></div><section id="game-result" class="game-result hidden" role="dialog" aria-modal="true"><div class="result-card"><div id="result-kicker" class="result-kicker">THE LAST SURVIVOR</div><h2 id="result-title">VITÓRIA</h2><p id="result-subtitle">A sociedade recordará o teu nome.</p><div class="result-actions"><button id="play-again" class="gold">JOGAR NOVAMENTE</button><button id="result-exit" class="secondary">SAIR DA PARTIDA</button></div></div></section>
   </div>
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.js"}}</script>
