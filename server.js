@@ -4,15 +4,14 @@ const express = require('express');
 const http = require('node:http');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { Server } = require('socket.io');
+const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure } = require('./lib/game-rules');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 1e5, pingInterval: 10000, pingTimeout: 20000 });
 const PORT = Number(process.env.PORT || 3000);
-const MAX_PLAYERS = 20;
 const MIN_PLAYERS = 2;
 const TICK_RATE = 20;
-const WORLD_LIMIT = 180;
 const rooms = new Map();
 const matches = new Map();
 const socketPlayer = new Map();
@@ -73,19 +72,24 @@ function makeRoom(socket, name, visibility) {
   emitRooms();
   return room;
 }
+function createWorldPickups() {
+  const resources = [
+    { resource: 'wood', amount: 20 },
+    { resource: 'stone', amount: 15 },
+    { resource: 'metal', amount: 8 }
+  ];
+  return Array.from({ length: 30 }, (_, index) => {
+    const angle = index * 2.399963229728653;
+    const radius = 18 + (index % 6) * 19;
+    const reward = resources[index % resources.length];
+    return { id: randomUUID(), x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, ...reward };
+  });
+}
 function createMatch(players, mode) {
   const id = randomUUID();
-  const match = { id, mode, players: new Map(), startedAt: Date.now(), zone: { x: 0, z: 0, radius: 150, nextAt: Date.now() + 60000, phase: 0 }, structures: [], pickups: [], ended: false };
+  const match = { id, mode, players: new Map(), startedAt: Date.now(), zone: { x: 0, z: 0, radius: 150, nextAt: Date.now() + 60000, phase: 0 }, structures: [], pickups: createWorldPickups(), ended: false };
   players.forEach((source, index) => {
-    const angle = index / Math.max(1, players.length) * Math.PI * 2;
-    const p = {
-      id: source.id, name: source.name, socketId: source.socketId,
-      x: Math.cos(angle) * 35, y: 0, z: Math.sin(angle) * 35, yaw: angle + Math.PI,
-      vx: 0, vz: 0, vy: 0, health: 100, shield: 50, ready: false, alive: true,
-      avatar: source.avatar || { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' },
-      ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane',
-      lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0, nextStormDamageAt: 0
-    };
+    const p = makePlayerState(source, index, MAX_PLAYERS);
     match.players.set(p.id, p);
     socketPlayer.set(p.socketId, { matchId: id, playerId: p.id });
     io.sockets.sockets.get(p.socketId)?.join(id);
@@ -96,7 +100,7 @@ function createMatch(players, mode) {
   return match;
 }
 function snapshot(match) {
-  return { players: [...match.players.values()].map(playerView), zone: match.zone, structures: match.structures, mode: match.mode };
+  return { players: [...match.players.values()].map(playerView), zone: match.zone, structures: match.structures, pickups: match.pickups, mode: match.mode };
 }
 function startRoom(room) {
   if (room.status !== 'lobby' || room.players.size < MIN_PLAYERS || ![...room.players.values()].every(p => p.ready)) return false;
@@ -108,12 +112,11 @@ function startRoom(room) {
   const compatible = [...matches.values()].find(m => !m.ended && m.mode === room.mode && m.players.size + queue.length <= MAX_PLAYERS);
   if (compatible) {
     for (const p of queue) {
-      const angle = (compatible.players.size / MAX_PLAYERS) * Math.PI * 2;
-      const player = { id: p.id, name: p.name, socketId: p.socketId, x: Math.cos(angle) * 35, y: 0, z: Math.sin(angle) * 35, yaw: angle + Math.PI, vx: 0, vz: 0, health: 100, shield: 50, ready: false, alive: true, avatar: p.avatar || { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' }, ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane', lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0, nextStormDamageAt: 0 };
+      const player = makePlayerState(p, compatible.players.size, MAX_PLAYERS);
       compatible.players.set(player.id, player);
       socketPlayer.set(player.socketId, { matchId: compatible.id, playerId: player.id });
       io.sockets.sockets.get(player.socketId)?.join(compatible.id);
-      io.to(player.socketId).emit('match:joined', { matchId: compatible.id, mode: compatible.mode, selfId: player.id, players: [...compatible.players.values()].map(playerView), zone: compatible.zone });
+      io.to(player.socketId).emit('match:joined', { matchId: compatible.id, mode: compatible.mode, selfId: player.id, players: [...compatible.players.values()].map(playerView), zone: compatible.zone, pickups: compatible.pickups });
     }
     io.to(compatible.id).emit('match:state', snapshot(compatible));
   } else createMatch(queue, room.mode);
@@ -163,18 +166,17 @@ io.on('connection', socket => {
     const now = Date.now();
     if (now - p.lastInput < 20) return;
     p.lastInput = now;
-    const forward = Math.max(-1, Math.min(1, Number(input.forward) || 0));
-    const strafe = Math.max(-1, Math.min(1, Number(input.strafe) || 0));
-    const speed = input.sprint ? 8.5 : 5.2;
-    const length = Math.hypot(forward, strafe) || 1;
-    const f = forward / length, s = strafe / length;
-    const yaw = Number.isFinite(input.yaw) ? input.yaw : p.yaw;
+    const safeInput = normaliseInput(input, p.yaw);
+    const speed = safeInput.sprint ? 8.5 : 5.2;
+    const length = Math.hypot(safeInput.forward, safeInput.strafe) || 1;
+    const f = safeInput.forward / length, s = safeInput.strafe / length;
+    const yaw = safeInput.yaw;
     p.yaw = yaw;
     p.vx = (Math.sin(yaw) * f + Math.cos(yaw) * s) * speed;
     p.vz = (Math.cos(yaw) * f - Math.sin(yaw) * s) * speed;
     p.x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.x + p.vx / TICK_RATE));
     p.z = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.z + p.vz / TICK_RATE));
-    if (input.jump && p.y <= 0.001) p.vy = 6.5;
+    if (safeInput.jump && p.y <= 0.001) p.vy = 6.5;
     p.y = Math.max(0, p.y + p.vy / TICK_RATE);
     p.vy -= 18 / TICK_RATE;
     if (p.y === 0 && p.vy < 0) p.vy = 0;
@@ -201,7 +203,7 @@ io.on('connection', socket => {
     const spec = specs[p.weapon], now = Date.now();
     if (!spec || now - p.lastShot < spec.cooldown || p.ammo[p.weapon] < spec.ammo) return;
     const direction = Number(payload?.yaw);
-    if (p.weapon !== 'clock' && !Number.isFinite(direction)) return;
+    if (p.weapon !== 'clock' && (!Number.isFinite(direction) || Math.abs(Math.atan2(Math.sin(direction - p.yaw), Math.cos(direction - p.yaw))) > 0.3)) return;
     // Validate the request before consuming ammunition or starting the cooldown.
     p.lastShot = now; p.ammo[p.weapon] -= spec.ammo;
     if (p.weapon === 'clock') {
@@ -226,15 +228,33 @@ io.on('connection', socket => {
   socket.on('build:place', payload => {
     const p = getPlayer(socket); if (!p || !p.alive || !payload) return;
     const type = payload.type;
-    if (!['wall','ramp'].includes(type) || p.resources.wood < 10 || !Number.isFinite(payload.yaw)) return;
+    const now = Date.now();
+    if (!canPlaceStructure(p, type, payload.yaw, WORLD_LIMIT) || now - p.lastBuildAt < 350) return;
     const structure = { id: randomUUID(), owner: p.id, type, x: p.x + Math.sin(payload.yaw) * 3, z: p.z + Math.cos(payload.yaw) * 3, yaw: payload.yaw, health: 250 };
     p.resources.wood -= 10;
+    p.lastBuildAt = now;
     const match = matches.get(socketPlayer.get(socket.id).matchId);
     match.structures.push(structure); io.to(match.id).emit('build:placed', structure);
   });
-  // Resource collection is intentionally server-owned. Never accept a client request
-  // that directly increments inventory; pickup entities and proximity validation
-  // are introduced with the world-pickup subsystem.
+  socket.on('pickup:collect', (payload = {}, ack = () => {}) => {
+    const p = getPlayer(socket);
+    if (!p || !p.alive) return ack({ ok: false, error: 'Não estás numa partida ativa.' });
+    const ref = socketPlayer.get(socket.id);
+    const match = ref?.matchId ? matches.get(ref.matchId) : null;
+    if (!match) return ack({ ok: false, error: 'Partida indisponível.' });
+    const now = Date.now();
+    if (now - p.lastPickupAt < 150) return ack({ ok: false, error: 'Espera um instante.' });
+    const index = match.pickups.findIndex(item => item.id === payload.id);
+    if (index < 0) return ack({ ok: false, error: 'Recurso já recolhido.' });
+    const pickup = match.pickups[index];
+    if (!canCollectPickup(p, pickup)) return ack({ ok: false, error: 'Chega mais perto do recurso.' });
+    p.resources[pickup.resource] += pickup.amount;
+    p.lastPickupAt = now;
+    match.pickups.splice(index, 1);
+    socket.emit('resource:update', p.resources);
+    io.to(match.id).emit('pickup:removed', { id: pickup.id });
+    ack({ ok: true, resources: p.resources });
+  });
   socket.on('disconnect', () => {
     const room = lobbyFor(socket);
     if (room) leaveLobby(socket);
