@@ -2,14 +2,14 @@ import * as THREE from 'three';
 
 const socket = io();
 const $ = id => document.getElementById(id);
-let currentRoom = null, selfId = null, scene, camera, renderer, clock, localRig;
+let currentRoom = null, selfId = null, scene, camera, renderer, clock, localRig, currentMode = 'normal';
 let players = new Map(), structures = new Map(), pickupMeshes = new Map(), buildingMeshes = new Map(), chestMeshes = new Map(), bikeMeshes = new Map(), projectiles = [], effects = [];
 let keys = new Set(), yaw = 0, pitch = 0, lastInput = 0, lastCollect = 0, lastLoot = 0;
 let gameActive = false, pointerLocked = false, localState = null, helicopter = null, resultShown = false, inventoryStamp = '';
 let avatar = { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' };
 const settings = { sensitivity: 0.0008, fov: 75, quality: 'medium', shadows: true };
-const WEAPON_NAMES = { fists: 'PUNHOS', cane: 'BENGALA-ESPINGARDA', duel: 'PISTOLA DE DUELO', umbrella: 'GUARDA-CHUVA', candelabra: 'CANDELABRO' };
-const AMMO_NAMES = { cane: 'cartuchos', duel: 'balas', umbrella: 'balas pesadas', candelabra: 'cargas' };
+const WEAPON_NAMES = { fists: 'PUNHOS', cane: 'BENGALA-ESPINGARDA', duel: 'PISTOLA DE DUELO', umbrella: 'GUARDA-CHUVA', candelabra: 'CANDELABRO', revolver: 'REVÓLVER', smg: 'SUBMETRALHADORA', rifle: 'ESPINGARDA TÁTICA', sniper: 'PRECISÃO', shotgun: 'CAÇADEIRA' };
+const AMMO_NAMES = { cane: 'cartuchos', duel: 'balas', umbrella: 'balas pesadas', candelabra: 'cargas', revolver: 'balas', smg: 'balas', rifle: 'balas', sniper: 'balas', shotgun: 'cartuchos' };
 const toast = message => { $('toast').textContent = message; setTimeout(() => { if ($('toast').textContent === message) $('toast').textContent = ''; }, 2300); };
 const ack = (event, payload) => new Promise(resolve => socket.emit(event, payload, resolve));
 function showPanel(name) {
@@ -45,13 +45,53 @@ function renderRooms(list) {
   }
 }
 
-socket.on('connect', () => $('connection').textContent = '● Ligado ao servidor');
+function rankTitle(points = 0) {
+  if (points >= 3600) return 'ELITE';
+  if (points >= 2200) return 'DIAMANTE';
+  if (points >= 1300) return 'PLATINA';
+  if (points >= 650) return 'OURO';
+  if (points >= 250) return 'PRATA';
+  return 'BRONZE';
+}
+function renderLeaderboard(rows) {
+  const host = $('global-kills-rows');
+  if (!host) return;
+  host.replaceChildren();
+  if (!Array.isArray(rows) || rows.length === 0) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 5; cell.textContent = 'Ainda não existem eliminações registadas.';
+    row.append(cell); host.append(row); return;
+  }
+  for (const entry of rows.slice(0, 150)) {
+    const row = document.createElement('tr');
+    if (entry.kind === 'barrier') row.className = 'barrier-row';
+    const values = [entry.position, entry.name, entry.kills, entry.rank || rankTitle(entry.rankedPoints), entry.wins || 0];
+    for (let i = 0; i < values.length; i++) {
+      const cell = document.createElement('td');
+      cell.textContent = String(values[i]);
+      if (i === 3) {
+        const chip = document.createElement('span');
+        chip.className = 'rank-chip'; chip.textContent = String(values[i]);
+        cell.replaceChildren(chip);
+      }
+      row.append(cell);
+    }
+    host.append(row);
+  }
+}
+socket.on('leaderboard:update', renderLeaderboard);
+socket.on('connect', () => {
+  $('connection').textContent = '● Ligado ao servidor';
+  socket.emit('leaderboard:get');
+});
 socket.on('disconnect', () => $('connection').textContent = '○ Desligado');
 socket.on('rooms:list', renderRooms);
 socket.on('room:update', renderRoom);
 socket.on('room:left', () => { currentRoom = null; $('lobby').classList.add('hidden'); });
 socket.on('match:joined', data => {
-  selfId = data.selfId; currentRoom = null; resultShown = false; inventoryStamp = '';
+  selfId = data.selfId; currentRoom = null; currentMode = data.mode || 'normal'; resultShown = false; inventoryStamp = '';
+  $('rank-label').textContent = currentMode === 'ranked' ? 'RANQUEADA · BRONZE' : 'MODO NORMAL';
   $('game-result').classList.add('hidden'); $('game-result').classList.remove('victory','defeat');
   $('menu').classList.add('hidden'); $('game').classList.remove('hidden');
   startGame(data);
@@ -59,6 +99,7 @@ socket.on('match:joined', data => {
 socket.on('world:state', applyState);
 socket.on('match:state', applyState);
 socket.on('zone:update', zone => { if (scene) updateZone(zone); toast('A barreira está a fechar!'); });
+socket.on('door:update', data => setDoorState(data.id, data.doorOpen));
 socket.on('combat:damaged', data => toast('Atingido por ' + data.from + ' · ' + data.damage + ' dano'));
 socket.on('combat:result', data => toast(data.hit ? 'ACERTO: ' + data.target : 'Disparo efetuado'));
 socket.on('combat:shot', showShot);
@@ -66,6 +107,7 @@ socket.on('fall:damage', data => toast('DANO DE QUEDA: -' + data.damage + ' HP')
 socket.on('drop:board', () => { $('drop-banner').textContent = 'PRANCHA DE POUSO ATIVADA'; $('drop-banner').classList.remove('hidden'); toast('A prancha travou a queda!'); });
 socket.on('drop:landed', () => { $('drop-banner').classList.add('hidden'); toast('Pouso concluído. Encontra equipamento.'); });
 socket.on('player:eliminated', data => {
+  if (data.killerName === 'A Barreira' && data.id === selfId) toast('A Barreira eliminou-te!');
   const entry = players.get(data.id);
   if (entry) { entry.deadAt = clock?.elapsedTime || 0; entry.status = 'dead'; }
   if (data.id === selfId) showEndScreen('defeat', data.weapon === 'fall' ? 'A aterragem correu mal.' : 'Foste eliminado. A próxima partida espera por ti.');
@@ -125,7 +167,11 @@ $('exit-match').onclick = leaveMatchToMenu;
 
 function box(parent, material, size, pos) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
-  mesh.position.set(...pos); parent.add(mesh); return mesh;
+  mesh.position.set(...pos);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
 function makeWeaponModel(name) {
   if (!name || name === 'fists') return null;
@@ -155,6 +201,36 @@ function makeWeaponModel(name) {
       const flame = new THREE.Mesh(new THREE.SphereGeometry(.045,8,8), new THREE.MeshBasicMaterial({color:'#ff9f3b'})); flame.position.set(i*.13,.29,-.42); g.add(flame);
     }
     box(g,gold,[.32,.06,.08],[0,-.12,-.3]);
+  } else if (name === 'revolver') {
+    box(g,metal,[.18,.16,.48],[0,0,-.25]);
+    const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,.19,12),gold); cylinder.rotation.x=Math.PI/2; cylinder.position.set(0,-.02,-.24); g.add(cylinder);
+    box(g,dark,[.09,.24,.18],[0,-.17,-.08]);
+    box(g,metal,[.07,.08,.28],[0,.04,-.62]);
+  } else if (name === 'smg') {
+    box(g,metal,[.19,.18,.62],[0,0,-.32]);
+    box(g,dark,[.12,.28,.18],[0,-.19,-.3]);
+    box(g,metal,[.07,.07,.45],[0,.01,-.83]);
+    box(g,wood,[.16,.14,.3],[0,-.02,.08]);
+  } else if (name === 'rifle') {
+    box(g,wood,[.18,.2,.9],[0,-.02,.05]);
+    box(g,metal,[.16,.16,.95],[0,.02,-.82]);
+    box(g,metal,[.065,.07,.72],[0,.04,-1.55]);
+    box(g,dark,[.12,.32,.2],[0,-.19,-.58]);
+    box(g,gold,[.23,.05,.08],[0,.13,-.7]);
+  } else if (name === 'sniper') {
+    box(g,wood,[.17,.18,1.05],[0,-.03,.12]);
+    box(g,metal,[.14,.15,1.1],[0,.02,-.92]);
+    box(g,metal,[.055,.06,.95],[0,.03,-1.88]);
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(.085,.085,.38,12),dark); scope.rotation.x=Math.PI/2; scope.position.set(0,.18,-.83); g.add(scope);
+    box(g,dark,[.12,.3,.2],[0,-.18,-.65]);
+  } else if (name === 'shotgun') {
+    box(g,wood,[.2,.19,.78],[0,-.02,.12]);
+    box(g,metal,[.17,.17,.7],[0,.02,-.62]);
+    for (const x of [-.055,.055]) {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.78,10),metal);
+      barrel.rotation.x=Math.PI/2; barrel.position.set(x,.03,-1.18); g.add(barrel);
+    }
+    box(g,dark,[.12,.28,.2],[0,-.19,-.52]);
   }
   g.position.set(.03,-.5,-.17);
   g.rotation.x = -.12;
@@ -254,11 +330,17 @@ function makeCharacter(data) {
       } else {
         root.rotation.x = 0;
         root.rotation.z = moving ? Math.sin(t*9)*.035 : 0;
-        legs[0].rotation.x = moving ? Math.sin(t*9)*.58 : 0;
-        legs[1].rotation.x = moving ? -Math.sin(t*9)*.58 : 0;
-        arms[0].rotation.x = moving ? -Math.sin(t*9)*.36 : -.18;
-        arms[1].rotation.x = moving ? Math.sin(t*9)*.36 : -.18;
-        arms[0].rotation.z = -.08; arms[1].rotation.z = .08;
+        const sprinting = moving && p?.sprint === true;
+        const cadence = sprinting ? 14 : 9;
+        const stride = sprinting ? .94 : .58;
+        const swing = Math.sin(t * cadence);
+        root.rotation.x = sprinting ? .13 : 0;
+        root.rotation.z = moving ? Math.sin(t * cadence * .5) * (sprinting ? .065 : .035) : 0;
+        legs[0].rotation.x = moving ? swing * stride : 0;
+        legs[1].rotation.x = moving ? -swing * stride : 0;
+        arms[0].rotation.x = moving ? -swing * (sprinting ? .62 : .36) : -.18;
+        arms[1].rotation.x = moving ? swing * (sprinting ? .62 : .36) : -.18;
+        arms[0].rotation.z = sprinting ? -.16 : -.08; arms[1].rotation.z = sprinting ? .16 : .08;
       }
       if (this.weaponMesh) {
         const kick = this.recoil > 0 ? Math.sin(this.recoil*Math.PI)*.34 : 0;
@@ -278,38 +360,86 @@ function makeCharacter(data) {
 
 function makeHouse(h) {
   const g = new THREE.Group();
-  const wallMat = new THREE.MeshStandardMaterial({color:h.wall||'#b7a187',roughness:.94});
-  const roofMat = new THREE.MeshStandardMaterial({color:h.roof||'#514139',roughness:.9});
-  const woodMat = new THREE.MeshStandardMaterial({color:'#493327',roughness:.9});
-  const trimMat = new THREE.MeshStandardMaterial({color:'#6b4a32',roughness:.82});
-  const glassMat = new THREE.MeshStandardMaterial({color:'#83a3a6',emissive:'#30464a',roughness:.2,metalness:.1});
-  const w=h.width,d=h.depth,t=h.wallThickness||.75,door=Math.min(w-2,h.doorWidth||3.4);
-  const halfW=w/2,halfD=d/2,segment=(w-door)/2;
-  // Floor and four separate walls: the front has a real, walk-through doorway.
-  box(g,trimMat,[w-.7,.22,d-.7],[0,.05,0]);
-  box(g,wallMat,[t,6,d],[ -halfW,3,0]);
-  box(g,wallMat,[t,6,d],[ halfW,3,0]);
-  box(g,wallMat,[w,6,t],[0,3,halfD]);
-  box(g,wallMat,[segment,6,t],[-(door/2+segment/2),3,-halfD]);
-  box(g,wallMat,[segment,6,t],[(door/2+segment/2),3,-halfD]);
-  // Door header and timber frame.
-  box(g,wallMat,[door,1.35,t],[0,5.33,-halfD]);
-  for(const x of [-door/2,door/2])box(g,trimMat,[.18,4.7,.2],[x,2.35,-halfD-.06]);
-  box(g,trimMat,[door+.18,.18,.2],[0,4.72,-halfD-.06]);
-  // Windows on the side walls and visible interior trim.
-  for(const side of [-1,1]){
-    const pane=box(g,glassMat,[.08,1.6,2.1],[side*(halfW-t/2),3.7,.45]);
-    box(g,trimMat,[.13,.12,2.3],[side*(halfW-t/2),3.7,.45]);
-    box(g,trimMat,[.13,1.8,.12],[side*(halfW-t/2),3.7,-.58]);
-    box(g,trimMat,[.13,1.8,.12],[side*(halfW-t/2),3.7,1.48]);
+  const type = h.type || 'cottage';
+  const w = h.width, d = h.depth, height = h.height || 7, t = h.wallThickness || .8;
+  const door = Math.min(w - 2, h.doorWidth || 3.6), halfW = w / 2, halfD = d / 2;
+  const segment = (w - door) / 2;
+  const wallMat = new THREE.MeshStandardMaterial({ color: h.wall || '#b7a187', roughness: .88 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: h.roof || '#514139', roughness: .82 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: '#493327', roughness: .82 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: '#6b4a32', roughness: .72 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#83b8c5', emissive: '#24505a', emissiveIntensity: .28, roughness: .16, metalness: .22 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: '#89979a', metalness: .72, roughness: .3 });
+  box(g, trimMat, [w - .7, .24, d - .7], [0, -.11, 0]);
+  box(g, wallMat, [t, height, d], [-halfW, height / 2, 0]);
+  box(g, wallMat, [t, height, d], [halfW, height / 2, 0]);
+  box(g, wallMat, [w, height, t], [0, height / 2, halfD]);
+  box(g, wallMat, [segment, height, t], [-(door / 2 + segment / 2), height / 2, -halfD]);
+  box(g, wallMat, [segment, height, t], [(door / 2 + segment / 2), height / 2, -halfD]);
+  const doorHeight = Math.min(4.6, height - 1.1);
+  box(g, wallMat, [door, height - doorHeight, t], [0, doorHeight + (height - doorHeight) / 2, -halfD]);
+  for (const x of [-door / 2, door / 2]) {
+    box(g, trimMat, [.2, doorHeight + .2, .22], [x, doorHeight / 2, -halfD - .08]);
   }
-  // Two-piece pitched roof with visible eaves.
-  const roofA=box(g,roofMat,[w*.62,.65,d+1.5],[-w*.22,6.12,0]);roofA.rotation.z=-.38;
-  const roofB=box(g,roofMat,[w*.62,.65,d+1.5],[w*.22,6.12,0]);roofB.rotation.z=.38;
-  box(g,trimMat,[1.25,2.9,1.25],[w*.25,7.25,d*.16]);
-  // A warm light makes the interior and its loot readable from the doorway.
-  const lamp=new THREE.PointLight('#f0c77b',.65,13);lamp.position.set(0,4,0);g.add(lamp);
-  g.position.set(h.x,0,h.z);scene.add(g);buildingMeshes.set(h.id,g);
+  box(g, trimMat, [door + .2, .18, .22], [0, doorHeight + .08, -halfD - .08]);
+  const hinge = new THREE.Group();
+  hinge.position.set(-door / 2, 0, -halfD - .12);
+  box(hinge, woodMat, [door, doorHeight, .2], [door / 2, doorHeight / 2, 0]);
+  box(hinge, trimMat, [door - .16, .12, .035], [door / 2, doorHeight - .22, -.12]);
+  const handle = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), metalMat);
+  handle.position.set(door - .32, doorHeight * .52, -.16); hinge.add(handle);
+  g.add(hinge);
+  g.userData.doorHinge = hinge;
+  g.userData.doorOpen = !!h.doorOpen;
+  g.userData.doorTarget = h.doorOpen ? -Math.PI / 2 : 0;
+  g.userData.doorWidth = door;
+  g.userData.buildingDepth = d;
+  if (h.doorOpen) hinge.rotation.y = -Math.PI / 2;
+  if (type === 'cottage' || type === 'cabin') {
+    const roofA = box(g, roofMat, [w * .62, .68, d + 1.5], [-w * .22, height + .18, 0]); roofA.rotation.z = -.38;
+    const roofB = box(g, roofMat, [w * .62, .68, d + 1.5], [w * .22, height + .18, 0]); roofB.rotation.z = .38;
+    box(g, trimMat, [1.2, Math.min(2.4, height * .38), 1.2], [w * .25, height + 1.05, d * .16]);
+  } else if (type === 'shop') {
+    box(g, roofMat, [w + 1.5, .45, d + 1.5], [0, height + .25, 0]);
+    box(g, trimMat, [w * .58, 1.1, .32], [0, height - 1.6, -halfD - .18]);
+    for (const x of [-w * .23, w * .23]) box(g, glassMat, [.12, 2.8, 2.7], [x, 3.4, -halfD - .05]);
+  } else if (type === 'warehouse') {
+    const roofA = box(g, roofMat, [w * .58, .6, d + 2], [-w * .2, height + .2, 0]); roofA.rotation.z = -.22;
+    const roofB = box(g, roofMat, [w * .58, .6, d + 2], [w * .2, height + .2, 0]); roofB.rotation.z = .22;
+    for (let x = -w / 2 + 3; x < w / 2; x += 6) box(g, metalMat, [.22, height, .24], [x, height / 2, -halfD - .04]);
+  } else {
+    box(g, roofMat, [w + 1.4, .45, d + 1.4], [0, height + .24, 0]);
+    for (let y = 3.5; y < height - 1; y += 3.4) {
+      for (let x = -halfW + 3; x < halfW - 1; x += 8) {
+        box(g, glassMat, [.16, 1.55, .28], [x, y, -halfD - .08]);
+        box(g, glassMat, [.16, 1.55, .28], [x, y, halfD + .08]);
+      }
+      for (let z = -halfD + 3; z < halfD - 1; z += 8) {
+        box(g, glassMat, [.28, 1.55, .16], [-halfW - .08, y, z]);
+        box(g, glassMat, [.28, 1.55, .16], [halfW + .08, y, z]);
+      }
+    }
+    for (let y = 3.2; y < height; y += 4.8) {
+      box(g, trimMat, [w + .4, .16, d + .4], [0, y, 0]);
+    }
+    if (type === 'tower') {
+      const antenna = new THREE.Mesh(new THREE.CylinderGeometry(.08, .18, 7, 8), metalMat);
+      antenna.position.set(0, height + 3.8, 0); g.add(antenna);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(.24, 10, 8), new THREE.MeshBasicMaterial({ color: '#ff604a' }));
+      beacon.position.y = height + 7.5; g.add(beacon);
+    }
+  }
+  const lamp = new THREE.PointLight('#f0c77b', type === 'cottage' || type === 'cabin' ? .85 : 1.2, Math.max(16, w));
+  lamp.position.set(0, Math.min(height - 1, 4), 0); g.add(lamp);
+  g.position.set(h.x, 0, h.z);
+  scene.add(g);
+  buildingMeshes.set(h.id, g);
+}
+function setDoorState(id, open) {
+  const group = buildingMeshes.get(id);
+  if (!group?.userData.doorHinge) return;
+  group.userData.doorOpen = !!open;
+  group.userData.doorTarget = open ? -Math.PI / 2 : 0;
 }
 function makeChest(c) {
   const g=new THREE.Group();
@@ -407,23 +537,87 @@ function createZoneVisual() {
 }
 function startGame(data) {
   gameActive=true; resultShown=false;
-  scene=new THREE.Scene(); scene.background=new THREE.Color('#a9b5b8'); scene.fog=new THREE.Fog('#a9b5b8',300,760);
-  camera=new THREE.PerspectiveCamera(settings.fov,innerWidth/innerHeight,.1,1400);
-  if(!renderer) renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:settings.quality!=='low'});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,settings.quality==='high'?2:1.4)); renderer.setSize(innerWidth,innerHeight);
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color('#9ac4cf');
+  scene.fog=new THREE.Fog('#9ac4cf',1050,3900);
+  camera=new THREE.PerspectiveCamera(settings.fov,innerWidth/innerHeight,.1,5200);
+  if(!renderer) renderer=new THREE.WebGLRenderer({canvas:$('world'),antialias:settings.quality!=='low',powerPreference:'high-performance'});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,settings.quality==='high'?1.8:settings.quality==='medium'?1.3:1));
+  renderer.setSize(innerWidth,innerHeight);
+  renderer.outputColorSpace=THREE.SRGBColorSpace;
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure=1.08;
   renderer.shadowMap.enabled=settings.shadows;
-  scene.add(new THREE.HemisphereLight('#e4e9ee','#534838',2));
-  const sun=new THREE.DirectionalLight('#fff0d2',2.5); sun.position.set(120,180,80); sun.castShadow=settings.shadows; scene.add(sun);
-  const ground=new THREE.Mesh(new THREE.PlaneGeometry(960,960),new THREE.MeshStandardMaterial({color:'#69775e',roughness:1}));
-  ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
-  const grid=new THREE.GridHelper(960,96,'#8e977e','#77816e'); grid.position.y=.025; scene.add(grid);
-  for(let i=0;i<190;i++){
-    const x=(Math.random()-.5)*880,z=(Math.random()-.5)*880;
-    const h=5+Math.random()*13;
-    const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.25,.42,h,6),new THREE.MeshStandardMaterial({color:'#4c3b2a'}));
-    trunk.position.set(x,h/2,z); scene.add(trunk);
-    const crown=new THREE.Mesh(new THREE.ConeGeometry(2+Math.random()*1.5,5+Math.random()*4,7),new THREE.MeshStandardMaterial({color:i%2?'#3e6342':'#526c45'}));
-    crown.position.set(x,h+2,z); scene.add(crown);
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  scene.add(new THREE.HemisphereLight('#d9f4ff','#344333',2.25));
+  const sun=new THREE.DirectionalLight('#fff1d2',3.1);
+  sun.position.set(520,780,360); sun.castShadow=settings.shadows;
+  sun.shadow.mapSize.set(2048,2048);
+  sun.shadow.camera.left=-1700; sun.shadow.camera.right=1700;
+  sun.shadow.camera.top=1700; sun.shadow.camera.bottom=-1700;
+  sun.shadow.camera.near=10; sun.shadow.camera.far=2400;
+  scene.add(sun);
+  const ocean=new THREE.Mesh(new THREE.PlaneGeometry(5600,5600),new THREE.MeshStandardMaterial({color:'#123f55',roughness:.24,metalness:.16}));
+  ocean.rotation.x=-Math.PI/2; ocean.position.y=-1.1; scene.add(ocean);
+  const beach=new THREE.Mesh(new THREE.CircleGeometry(1500,144),new THREE.MeshStandardMaterial({color:'#d2bd8c',roughness:.95}));
+  beach.rotation.x=-Math.PI/2; beach.position.y=-.12; scene.add(beach);
+  const land=new THREE.Mesh(new THREE.CircleGeometry(1405,144),new THREE.MeshStandardMaterial({color:'#688a5b',roughness:.98}));
+  land.rotation.x=-Math.PI/2; land.position.y=0; land.receiveShadow=true; scene.add(land);
+  const shore=new THREE.Mesh(new THREE.TorusGeometry(1488,9,8,192),new THREE.MeshStandardMaterial({color:'#b9e8e8',roughness:.32,transparent:true,opacity:.75}));
+  shore.rotation.x=Math.PI/2; shore.position.y=-.04; scene.add(shore);
+  const inlandEdge=new THREE.Mesh(new THREE.TorusGeometry(1406,2.5,6,192),new THREE.MeshBasicMaterial({color:'#a7c28c',transparent:true,opacity:.65}));
+  inlandEdge.rotation.x=Math.PI/2; inlandEdge.position.y=.015; scene.add(inlandEdge);
+  const lake=new THREE.Group();
+  const lakeSurface=new THREE.Mesh(new THREE.CircleGeometry(1,72),new THREE.MeshStandardMaterial({color:'#287f99',roughness:.2,metalness:.18,transparent:true,opacity:.93}));
+  lakeSurface.rotation.x=-Math.PI/2; lakeSurface.scale.set(205,145,1); lakeSurface.position.set(430,.03,-300); lake.add(lakeSurface);
+  const lakeRim=new THREE.Mesh(new THREE.TorusGeometry(1,2.5,6,96),new THREE.MeshBasicMaterial({color:'#a6e2df',transparent:true,opacity:.65}));
+  lakeRim.rotation.x=Math.PI/2; lakeRim.scale.set(205,145,1); lakeRim.position.set(430,.04,-300); lake.add(lakeRim);
+  scene.add(lake); scene.userData.lake=lake;
+  const riverMat=new THREE.MeshStandardMaterial({color:'#24778e',roughness:.24,metalness:.12,transparent:true,opacity:.92,side:THREE.DoubleSide});
+  const riverPoints=[new THREE.Vector3(-1250,.03,360),new THREE.Vector3(-900,.03,300),new THREE.Vector3(-560,.03,370),new THREE.Vector3(-240,.03,280),new THREE.Vector3(40,.03,340),new THREE.Vector3(320,.03,260)];
+  const riverCurve=new THREE.CatmullRomCurve3(riverPoints);
+  const riverVertices=[],riverIndices=[],riverSegments=100;
+  for(let i=0;i<=riverSegments;i++){
+    const u=i/riverSegments,point=riverCurve.getPointAt(u),tangent=riverCurve.getTangentAt(u);
+    const length=Math.hypot(tangent.x,tangent.z)||1;
+    const nx=-tangent.z/length,nz=tangent.x/length;
+    riverVertices.push(point.x+nx*23,.035,point.z+nz*23,point.x-nx*23,.035,point.z-nz*23);
+    if(i<riverSegments){const a=i*2,b=a+1,cc=a+2,d=a+3;riverIndices.push(a,b,cc,b,d,cc);}
+  }
+  const riverGeometry=new THREE.BufferGeometry();
+  riverGeometry.setAttribute('position',new THREE.Float32BufferAttribute(riverVertices,3));
+  riverGeometry.setIndex(riverIndices);riverGeometry.computeVertexNormals();
+  const river=new THREE.Mesh(riverGeometry,riverMat);scene.add(river);
+  const bridge=new THREE.Group();
+  const bridgeWood=new THREE.MeshStandardMaterial({color:'#76573b',roughness:.9});
+  box(bridge,bridgeWood,[92,1.2,14],[0,.2,0]);
+  for(let i=0;i<11;i++)box(bridge,bridgeWood,[.55,2.6,.6],[-44+i*8,1, -8]);
+  bridge.position.set(-230,0,295); bridge.rotation.y=-.16; scene.add(bridge);
+  const roadMat=new THREE.MeshStandardMaterial({color:'#353a3a',roughness:.94});
+  const lineMat=new THREE.MeshBasicMaterial({color:'#d6c78a'});
+  for(const [x,z,width,depth] of [[0,0,42,2750],[0,0,2750,42],[-760,-650,22,360],[760,-650,22,360],[-760,650,22,360],[760,650,22,360]]) {
+    const road=new THREE.Mesh(new THREE.PlaneGeometry(width,depth),roadMat);
+    road.rotation.x=-Math.PI/2; road.position.set(x,.025,z); scene.add(road);
+  }
+  for(let i=-13;i<=13;i++){
+    const markA=new THREE.Mesh(new THREE.PlaneGeometry(1.2,22),lineMat);
+    markA.rotation.x=-Math.PI/2; markA.position.set(0,.04,i*96); scene.add(markA);
+    const markB=new THREE.Mesh(new THREE.PlaneGeometry(22,1.2),lineMat);
+    markB.rotation.x=-Math.PI/2; markB.position.set(i*96,.04,0); scene.add(markB);
+  }
+  const trunkMat=new THREE.MeshStandardMaterial({color:'#4b3929',roughness:1});
+  const foliage=[new THREE.MeshStandardMaterial({color:'#355c3c',roughness:1}),new THREE.MeshStandardMaterial({color:'#466c42',roughness:1}),new THREE.MeshStandardMaterial({color:'#5c7946',roughness:1})];
+  for(let i=0;i<340;i++){
+    const angle=Math.random()*Math.PI*2;
+    const radius=260+Math.sqrt(Math.random())*1080;
+    const x=Math.cos(angle)*radius,z=Math.sin(angle)*radius;
+    const nearDistrict=[[-760,-650],[760,-650],[-760,650],[760,650],[0,760],[0,-760]].some(([cx,cz])=>Math.abs(x-cx)<175&&Math.abs(z-cz)<165);
+    if(nearDistrict||Math.hypot(x,z)>1350||Math.hypot(x,z)<310)continue;
+    const h=7+Math.random()*16;
+    const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.3,.55,h,7),trunkMat);
+    trunk.position.set(x,h/2,z); trunk.castShadow=true; scene.add(trunk);
+    const crown=new THREE.Mesh(new THREE.ConeGeometry(3+Math.random()*2,6+Math.random()*6,8),foliage[i%foliage.length]);
+    crown.position.set(x,h+2.5,z); crown.castShadow=true; scene.add(crown);
   }
   players.clear(); structures.clear(); pickupMeshes.clear(); buildingMeshes.clear(); chestMeshes.clear(); bikeMeshes.clear(); projectiles=[]; effects=[]; localState=null; helicopter=null;
   if(Array.isArray(data.buildings)) data.buildings.forEach(makeHouse);
@@ -466,6 +660,8 @@ function updateHud(p){
   $('health').textContent='♥ '+p.health+'　◆ '+p.shield;
   $('resources').textContent='MADEIRA '+(p.resources?.wood??0)+' · PEDRA '+(p.resources?.stone??0)+' · METAL '+(p.resources?.metal??0);
   $('weapon-label').textContent=WEAPON_NAMES[p.weapon]||'PUNHOS';
+  $('kills-label').textContent='KILLS '+(p.kills??0);
+  $('rank-label').textContent=currentMode==='ranked'?'RANQUEADA · '+rankTitle(p.rankedPoints||0)+' · '+(p.rankedPoints||0)+' RP':'MODO NORMAL';
   const ammo=p.weapon==='fists'?'SEM MUNIÇÃO':((p.ammo?.[p.weapon]??0)+' '+(AMMO_NAMES[p.weapon]||''));
   $('ammo-label').textContent=ammo.toUpperCase();
   if(p.isDropping){$('drop-banner').classList.remove('hidden');$('drop-banner').textContent=p.boardDeployed?'PRANCHA DE POUSO ATIVADA':'SALTA DO HELICÓPTERO';}
@@ -530,6 +726,22 @@ function addStructure(s){
   group.position.set(s.x,0,s.z);group.rotation.y=s.yaw;scene.add(group);structures.set(s.id,group);
 }
 function build(type){ack('build:place',{type,yaw}).then(result=>{if(!result?.ok)toast(result?.error||'Não foi possível construir');else toast(type==='wall'?'Parede construída':'Rampa construída');});}
+function toggleNearbyDoor(){
+  if(!localState)return;
+  let nearest=null,best=8;
+  for(const [id,group] of buildingMeshes){
+    const h=group.userData;
+    const data=group.position;
+    const width=h.doorWidth||5;
+    const depth=h.buildingDepth||30;
+    const dx=Math.abs(localState.x-data.x);
+    const dz=Math.abs(localState.z-(data.z-depth/2));
+    const distance=Math.hypot(dx,Math.max(0,dz-1.6));
+    if(dx<=width/2+3.5&&dz<=7&&distance<best){best=distance;nearest=id;}
+  }
+  if(!nearest){toast('Aproxima-te de uma porta');return;}
+  ack('door:toggle',{id:nearest}).then(result=>{if(!result?.ok)toast(result?.error||'Porta indisponível');else toast(result.doorOpen?'Porta aberta':'Porta fechada');});
+}
 function fire(){
   if(!gameActive||resultShown||!camera)return;
   const cameraForward=new THREE.Vector3();camera.getWorldDirection(cameraForward);
@@ -628,6 +840,14 @@ function animate(){
   }
   const zone=scene.userData.zone;
   if(zone){zone.userData.ring.rotation.z+=dt*.15;zone.userData.top.rotation.z-=dt*.1;zone.userData.sparks.rotation.y+=dt*.12;}
+  /* Static shoreline water stays anchored to the map. */
+  for(const building of buildingMeshes.values()){
+    const door=building.userData.doorHinge;
+    if(door){
+      const target=building.userData.doorTarget||0;
+      door.rotation.y=THREE.MathUtils.lerp(door.rotation.y,target,Math.min(1,dt*7));
+    }
+  }
   const me=players.get(selfId)?.group;
   if(me){
     const riding=!!localState?.vehicleId;
@@ -647,7 +867,7 @@ function setupMobile(){
     if(!gameActive)return;e.preventDefault();
     const a=b.dataset.action;
     if(a==='fire')fire();if(a==='jump')keys.add('Space');if(a==='wall')build('wall');if(a==='ramp')build('ramp');
-    if(a==='collect')collectNearbyPickup();if(a==='loot')openNearbyChest();if(a==='vehicle')toggleVehicle();
+    if(a==='collect')collectNearbyPickup();if(a==='loot')openNearbyChest();if(a==='vehicle')toggleVehicle();if(a==='door')toggleNearbyDoor();
   }));
   document.querySelector('[data-action=jump]').addEventListener('pointerup',()=>keys.delete('Space'));
 }
@@ -660,6 +880,7 @@ function onKeyDown(e){
   if(e.code==='KeyF'&&!e.repeat)collectNearbyPickup();
   if(e.code==='KeyG'&&!e.repeat)openNearbyChest();
   if(e.code==='KeyV'&&!e.repeat)toggleVehicle();
+  if(e.code==='KeyR'&&!e.repeat)toggleNearbyDoor();
   if(/^Digit[1-4]$/.test(e.code))socket.emit('player:select-slot',Number(e.code.slice(-1))-1);
 }
 function onKeyUp(e){keys.delete(e.code);}

@@ -3,8 +3,11 @@
 const express = require('express');
 const http = require('node:http');
 const { randomUUID, randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Server } = require('socket.io');
-const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, isTargetInShotArc, shotMuzzlePosition, resolveBuildingCollision, buildPlacementPosition, canSelectInventorySlot } = require('./lib/game-rules');
+const { MAX_PLAYERS, WORLD_LIMIT, ISLAND_RADIUS, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity, shotDirection, isTargetInShotArc, shotMuzzlePosition, resolveBuildingCollision, clampToIsland, buildPlacementPosition, canSelectInventorySlot } = require('./lib/game-rules');
+const { playerKey, leaderboardRows, recordPlayerKill, recordBarrierKill, recordMatchPlayed } = require('./lib/leaderboard');
 
 const app = express();
 const server = http.createServer(app);
@@ -21,13 +24,75 @@ const WEAPONS = {
   cane: { label: 'Bengala-espingarda', damage: 42, cooldown: 950, range: 38, ammoType: 'cane', spread: 0.2 },
   duel: { label: 'Pistola de duelo', damage: 25, cooldown: 330, range: 76, ammoType: 'duel', spread: 0.075 },
   umbrella: { label: 'Guarda-chuva balístico', damage: 68, cooldown: 1350, range: 92, ammoType: 'umbrella', spread: 0.045 },
-  candelabra: { label: 'Candelabro', damage: 8, cooldown: 130, range: 15, ammoType: 'candelabra', spread: 0.48 }
+  candelabra: { label: 'Candelabro', damage: 8, cooldown: 130, range: 15, ammoType: 'candelabra', spread: 0.48 },
+  revolver: { label: 'Revólver', damage: 32, cooldown: 480, range: 105, ammoType: 'revolver', spread: 0.045 },
+  smg: { label: 'Submetralhadora', damage: 12, cooldown: 105, range: 68, ammoType: 'smg', spread: 0.14 },
+  rifle: { label: 'Espingarda tática', damage: 38, cooldown: 620, range: 180, ammoType: 'rifle', spread: 0.025 },
+  sniper: { label: 'Rifle de precisão', damage: 85, cooldown: 1450, range: 280, ammoType: 'sniper', spread: 0.004 },
+  shotgun: { label: 'Caçadeira', damage: 58, cooldown: 1100, range: 32, ammoType: 'shotgun', spread: 0.31 }
 };
-const LOOT_WEAPONS = ['cane', 'duel', 'umbrella', 'candelabra'];
+const LOOT_WEAPONS = ['cane', 'duel', 'umbrella', 'candelabra', 'revolver', 'smg', 'rifle', 'sniper', 'shotgun'];
+
+
+const leaderboardFile = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'leaderboard.json');
+function loadLeaderboard() {
+  try {
+    const rows = JSON.parse(fs.readFileSync(leaderboardFile, 'utf8'));
+    return new Map(rows.filter(row => row && typeof row.key === 'string').map(row => [row.key, row]));
+  } catch {
+    return new Map();
+  }
+}
+const leaderboard = loadLeaderboard();
+function saveLeaderboard() {
+  try {
+    fs.mkdirSync(path.dirname(leaderboardFile), { recursive: true });
+    const tempFile = leaderboardFile + '.tmp';
+    fs.writeFileSync(tempFile, JSON.stringify([...leaderboard.values()]), 'utf8');
+    fs.renameSync(tempFile, leaderboardFile);
+  } catch (error) {
+    console.error('Could not save leaderboard:', error.message);
+  }
+}
+function publishLeaderboard() {
+  const rows = leaderboardRows(leaderboard);
+  io.emit('leaderboard:update', rows);
+  return rows;
+}
+function hydratePlayerStats(player) {
+  const career = leaderboard.get(playerKey(player.name));
+  if (!career) return player;
+  player.kills = career.kills || 0;
+  player.rankedPoints = career.rankedPoints || 0;
+  player.matchesPlayed = career.matchesPlayed || 0;
+  player.wins = career.wins || 0;
+  return player;
+}
+function recordElimination(match, victim, killer, weapon) {
+  if (killer) {
+    killer.kills = (killer.kills || 0) + 1;
+    if (match.mode === 'ranked') killer.rankedPoints = (killer.rankedPoints || 0) + 25;
+    recordPlayerKill(leaderboard, killer.name, match.mode);
+  } else if (weapon === 'storm') {
+    recordBarrierKill(leaderboard);
+  }
+  saveLeaderboard();
+  publishLeaderboard();
+}
+function recordMatchResults(match, winner) {
+  for (const player of match.players.values()) {
+    recordMatchPlayed(leaderboard, player.name, match.mode, winner?.id === player.id);
+    if (winner?.id === player.id && match.mode === 'ranked') player.rankedPoints = (player.rankedPoints || 0) + 100;
+    player.matchesPlayed = (player.matchesPlayed || 0) + 1;
+  }
+  saveLeaderboard();
+  publishLeaderboard();
+}
 
 app.use(express.static('public'));
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'ipen-stalle', rooms: rooms.size, matches: matches.size }));
 app.get('/api/rooms', (_req, res) => res.json([...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'lobby').map(publicRoom)));
+app.get('/api/leaderboard', (_req, res) => res.json(leaderboardRows(leaderboard)));
 
 function code() { return randomBytes(3).toString('hex').toUpperCase(); }
 function cleanName(value) {
@@ -42,7 +107,8 @@ function playerView(p) {
     health: p.health, shield: p.shield, ready: p.ready, alive: p.alive, vx: p.vx, vz: p.vz,
     avatar: p.avatar, ammo: p.ammo, weapon: p.weapon, inventory: p.inventory,
     selectedSlot: p.selectedSlot, resources: p.resources, vehicleId: p.vehicleId,
-    isDropping: p.isDropping, boardDeployed: p.boardDeployed
+    isDropping: p.isDropping, boardDeployed: p.boardDeployed,
+    kills: p.kills || 0, rankedPoints: p.rankedPoints || 0, sprint: p.sprint === true
   };
 }
 function emitRooms() {
@@ -94,51 +160,92 @@ function createWorldPickups() {
     { resource: 'stone', amount: 18 },
     { resource: 'metal', amount: 10 }
   ];
-  return Array.from({ length: 48 }, (_, index) => {
+  return Array.from({ length: 110 }, (_, index) => {
     const angle = index * 2.399963229728653;
-    const radius = 35 + (index % 8) * 34;
+    const radius = 55 + (index % 17) * 73;
     const reward = resources[index % resources.length];
     return { id: randomUUID(), x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, ...reward };
   });
 }
 function createBuildings() {
   const buildings = [];
+  const palette = ['#c9b99b', '#aeb8b6', '#bd8d70', '#9d9b85', '#c4aa7a', '#89979a'];
+  const roofs = ['#473c37', '#53616a', '#76523c', '#39484b', '#6a5a49'];
+  const districts = [
+    { cx: -760, cz: -650, cols: 3, rows: 3, spacing: 82, area: 'village' },
+    { cx: 760, cz: -650, cols: 3, rows: 3, spacing: 82, area: 'town' },
+    { cx: -760, cz: 650, cols: 3, rows: 3, spacing: 92, area: 'industrial' },
+    { cx: 760, cz: 650, cols: 3, rows: 3, spacing: 92, area: 'city' },
+    { cx: 0, cz: 760, cols: 3, rows: 2, spacing: 112, area: 'commercial' },
+    { cx: 0, cz: -760, cols: 3, rows: 2, spacing: 112, area: 'village' }
+  ];
+  const types = {
+    village: ['cottage', 'cabin', 'cottage', 'shop'],
+    town: ['cottage', 'shop', 'cottage', 'warehouse'],
+    industrial: ['warehouse', 'warehouse', 'shop', 'warehouse'],
+    city: ['apartment', 'tower', 'office', 'shop'],
+    commercial: ['shop', 'office', 'apartment', 'shop']
+  };
+  const dimensions = {
+    cabin: [18, 16, 5], cottage: [25, 21, 7], shop: [30, 25, 10],
+    warehouse: [40, 32, 12], apartment: [38, 34, 24], office: [42, 38, 28], tower: [48, 44, 36]
+  };
   let index = 0;
-  for (const z of [-315, -105, 105, 315]) {
-    for (const x of [-315, -105, 105, 315]) {
-      const width = 17 + (index % 3) * 2;
-      const depth = 15 + (index % 2) * 3;
-      buildings.push({
-        id: 'house-' + index++, x, z, width, depth, doorWidth: 3.4, wallThickness: 0.75,
-        wall: ['#c5ad8b', '#a8a08a', '#b98b6f', '#9d9a83'][index % 4],
-        roof: ['#57382f', '#4b4d50', '#6a4937'][index % 3],
-        style: index % 3
-      });
+  for (const district of districts) {
+    const choices = types[district.area];
+    for (let row = 0; row < district.rows; row++) {
+      for (let col = 0; col < district.cols; col++) {
+        const type = choices[(index + row + col) % choices.length];
+        const [width, depth, height] = dimensions[type];
+        const x = district.cx + (col - (district.cols - 1) / 2) * district.spacing;
+        const z = district.cz + (row - (district.rows - 1) / 2) * district.spacing;
+        buildings.push({
+          id: 'building-' + index, x, z, width, depth, height,
+          type, doorWidth: type === 'tower' || type === 'office' ? 4.8 : 3.6,
+          wallThickness: 0.9, doorOpen: false,
+          wall: palette[index % palette.length], roof: roofs[index % roofs.length], style: index % 6
+        });
+        index++;
+      }
     }
+  }
+  for (const [x, z, type] of [[-190, -185, 'tower'], [0, -185, 'office'], [190, -185, 'tower'], [-190, 15, 'apartment'], [190, 15, 'apartment']]) {
+    const [width, depth, height] = dimensions[type];
+    buildings.push({
+      id: 'landmark-' + index, x, z, width, depth, height, type,
+      doorWidth: 4.8, wallThickness: 0.9, doorOpen: false,
+      wall: palette[index % palette.length], roof: roofs[index % roofs.length], style: index % 6
+    });
+    index++;
   }
   return buildings;
 }
 function createChests(buildings) {
-  return buildings.map((house, index) => ({
-    id: 'chest-' + index, x: house.x + house.width * 0.18, z: house.z + house.depth * 0.18,
-    opened: false,
-    loot: {
-      weapon: LOOT_WEAPONS[(index * 7 + 1) % LOOT_WEAPONS.length],
-      ammo: 10 + (index % 4) * 5
-    }
-  }));
+  return buildings.filter((_building, index) => index % 2 === 0).map((house, chestIndex) => {
+    const index = chestIndex * 2;
+    return {
+      id: 'chest-' + index,
+      x: house.x + house.width * 0.16,
+      z: house.z + house.depth * 0.17,
+      opened: false,
+      loot: {
+        weapon: LOOT_WEAPONS[(index * 7 + 1) % LOOT_WEAPONS.length],
+        ammo: 16 + (index % 5) * 7
+      }
+    };
+  });
 }
 function createBikes() {
-  return Array.from({ length: 8 }, (_, index) => {
-    const angle = index * Math.PI / 4 + 0.3;
-    const radius = 110 + (index % 3) * 72;
+  return Array.from({ length: 14 }, (_, index) => {
+    const angle = index * Math.PI * 2 / 14 + 0.3;
+    const radius = 330 + (index % 5) * 155;
     return { id: 'bike-' + index, x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, yaw: angle + Math.PI / 2, riderId: null };
   });
 }
 function prepareDrop(p, index, slots = MAX_PLAYERS) {
   const angle = (index / Math.max(1, slots)) * Math.PI * 2;
-  p.x = Math.cos(angle) * 265;
-  p.z = Math.sin(angle) * 265;
+  p.x = Math.cos(angle) * 930;
+  p.z = Math.sin(angle) * 930;
   p.y = 68;
   p.yaw = Math.PI / 2 - angle;
   p.vx = 0; p.vy = 0; p.vz = 0;
@@ -148,7 +255,8 @@ function prepareDrop(p, index, slots = MAX_PLAYERS) {
   p.inventory = ['fists', null, null, null];
   p.selectedSlot = 0;
   p.weapon = 'fists';
-  p.ammo = { cane: 0, duel: 0, umbrella: 0, clock: 0, candelabra: 0 };
+  p.ammo = { cane: 0, duel: 0, umbrella: 0, clock: 0, candelabra: 0, revolver: 0, smg: 0, rifle: 0, sniper: 0, shotgun: 0 };
+  p.sprint = false;
   p.vehicleId = null;
   p.lastLootAt = 0;
   p.lastVehicleAt = 0;
@@ -171,12 +279,12 @@ function createMatch(players, mode) {
   const buildings = createBuildings();
   const match = {
     id, mode, players: new Map(), initialPlayers: players.length, startedAt: Date.now(),
-    zone: { x: 0, z: 0, radius: 390, nextAt: Date.now() + 60000, phase: 0 },
+    zone: { x: 0, z: 0, radius: 1320, nextAt: Date.now() + 75000, phase: 0 },
     structures: [], pickups: createWorldPickups(), buildings,
     chests: createChests(buildings), bikes: createBikes(), ended: false
   };
   players.forEach((source, index) => {
-    const p = makePlayerState(source, index, MAX_PLAYERS);
+    const p = hydratePlayerStats(makePlayerState(source, index, MAX_PLAYERS));
     prepareDrop(p, index, MAX_PLAYERS);
     match.players.set(p.id, p);
     socketPlayer.set(p.socketId, { matchId: id, playerId: p.id });
@@ -209,6 +317,10 @@ function finishIfNeeded(match) {
   if (alive.length <= 1) {
     match.ended = true;
     const winner = alive[0] || null;
+    if (!match.resultsRecorded) {
+      match.resultsRecorded = true;
+      recordMatchResults(match, winner);
+    }
     io.to(match.id).emit('match:ended', {
       winnerId: winner?.id || null,
       winner: winner?.name || null
@@ -225,7 +337,7 @@ function startRoom(room) {
   if (compatible) {
     compatible.initialPlayers = (compatible.initialPlayers || compatible.players.size) + queue.length;
     for (const p of queue) {
-      const player = makePlayerState(p, compatible.players.size, MAX_PLAYERS);
+      const player = hydratePlayerStats(makePlayerState(p, compatible.players.size, MAX_PLAYERS));
       prepareDrop(player, compatible.players.size, MAX_PLAYERS);
       compatible.players.set(player.id, player);
       socketPlayer.set(player.socketId, { matchId: compatible.id, playerId: player.id });
@@ -263,6 +375,8 @@ function removePlayerFromMatch(socket, makeLobby, ack = () => {}) {
 
 io.on('connection', socket => {
   socket.emit('rooms:list', [...rooms.values()].filter(r => r.visibility === 'public' && r.status === 'lobby').map(publicRoom));
+  socket.emit('leaderboard:update', leaderboardRows(leaderboard));
+  socket.on('leaderboard:get', () => socket.emit('leaderboard:update', leaderboardRows(leaderboard)));
 
   socket.on('room:create', (payload = {}, ack = () => {}) => {
     if (lobbyFor(socket) || getPlayer(socket)) return ack({ ok: false, error: 'Já estás numa sala ou partida.' });
@@ -304,6 +418,7 @@ io.on('connection', socket => {
     if (now - p.lastInput < 20) return;
     p.lastInput = now;
     const safeInput = normaliseInput(input, p.yaw);
+    p.sprint = safeInput.sprint;
     const match = matches.get(socketPlayer.get(socket.id)?.matchId);
     const riding = p.vehicleId ? match?.bikes.find(v => v.id === p.vehicleId) : null;
     const speed = riding ? 19 : (p.isDropping ? 14 : (safeInput.sprint ? 8.5 : 5.2));
@@ -312,7 +427,8 @@ io.on('connection', socket => {
     p.vx = velocity.vx; p.vz = velocity.vz;
     const nextX = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.x + p.vx / TICK_RATE));
     const nextZ = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.z + p.vz / TICK_RATE));
-    const collided = resolveBuildingCollision(nextX, nextZ, match?.buildings || [], riding ? 1.05 : 0.72);
+    const islandBounded = clampToIsland(nextX, nextZ, ISLAND_RADIUS - 18);
+    const collided = resolveBuildingCollision(islandBounded.x, islandBounded.z, match?.buildings || [], riding ? 1.05 : 0.72);
     p.x = collided.x; p.z = collided.z;
     if (riding) { riding.x = p.x; riding.z = p.z; riding.yaw = p.yaw; }
     if (safeInput.jump && p.y <= 0.001 && !p.isDropping && !riding) p.vy = 6.5;
@@ -381,7 +497,8 @@ io.on('connection', socket => {
           if (bike) bike.riderId = null;
           target.vehicleId = null;
         }
-        io.to(match.id).emit('player:eliminated', { id: target.id, by: p.id, weapon: p.weapon });
+        recordElimination(match, target, p, p.weapon);
+        io.to(match.id).emit('player:eliminated', { id: target.id, by: p.id, killerName: p.name, weapon: p.weapon });
       }
       io.to(p.socketId).emit('combat:result', { weapon: p.weapon, hit: true, target: target.name, ammo: p.ammo });
       io.to(target.socketId).emit('combat:damaged', { from: p.name, damage: spec.damage, health: target.health, shield: target.shield });
@@ -449,6 +566,21 @@ io.on('connection', socket => {
       p.weapon = p.inventory[p.selectedSlot];
       sendPlayerInventory(socket, p);
     }
+  });
+
+  socket.on('door:toggle', (payload = {}, ack = () => {}) => {
+    const p = getPlayer(socket);
+    const ref = socketPlayer.get(socket.id);
+    const match = ref?.matchId ? matches.get(ref.matchId) : null;
+    if (!p || !p.alive || !match || p.isDropping || p.vehicleId) return ack({ ok: false, error: 'Não podes mexer na porta agora.' });
+    const door = match.buildings.find(building => building.id === payload.id);
+    if (!door) return ack({ ok: false, error: 'Porta não encontrada.' });
+    const atDoor = Math.abs(p.x - door.x) <= door.doorWidth / 2 + 3.5 &&
+      Math.abs(p.z - (door.z - door.depth / 2)) <= 6.5;
+    if (!atDoor) return ack({ ok: false, error: 'Aproxima-te da entrada.' });
+    door.doorOpen = !door.doorOpen;
+    io.to(match.id).emit('door:update', { id: door.id, doorOpen: door.doorOpen });
+    ack({ ok: true, doorOpen: door.doorOpen });
   });
 
   socket.on('build:place', (payload, ack = () => {}) => {
@@ -558,6 +690,7 @@ setInterval(() => {
     for (const p of match.players.values()) {
       if (!p.alive) continue;
       updateDropPhysics(match, p, now);
+      if (!p.alive) continue;
       if (p.vehicleId) {
         const bike = match.bikes.find(v => v.id === p.vehicleId);
         if (bike) { bike.x = p.x; bike.z = p.z; bike.yaw = p.yaw; }
@@ -568,7 +701,8 @@ setInterval(() => {
           p.nextStormDamageAt = now + 1000;
           if (!p.health) {
             p.alive = false;
-            io.to(match.id).emit('player:eliminated', { id: p.id, by: null, weapon: 'storm' });
+            recordElimination(match, p, null, 'storm');
+            io.to(match.id).emit('player:eliminated', { id: p.id, by: null, killerName: 'A Barreira', weapon: 'storm' });
           }
         }
       } else p.nextStormDamageAt = now;
