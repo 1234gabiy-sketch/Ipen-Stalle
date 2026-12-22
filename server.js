@@ -84,7 +84,7 @@ function createMatch(players, mode) {
       vx: 0, vz: 0, vy: 0, health: 100, shield: 50, ready: false, alive: true,
       avatar: source.avatar || { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' },
       ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane',
-      lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0
+      lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0, nextStormDamageAt: 0
     };
     match.players.set(p.id, p);
     socketPlayer.set(p.socketId, { matchId: id, playerId: p.id });
@@ -109,7 +109,7 @@ function startRoom(room) {
   if (compatible) {
     for (const p of queue) {
       const angle = (compatible.players.size / MAX_PLAYERS) * Math.PI * 2;
-      const player = { id: p.id, name: p.name, socketId: p.socketId, x: Math.cos(angle) * 35, y: 0, z: Math.sin(angle) * 35, yaw: angle + Math.PI, vx: 0, vz: 0, health: 100, shield: 50, ready: false, alive: true, avatar: p.avatar || { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' }, ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane', lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0 };
+      const player = { id: p.id, name: p.name, socketId: p.socketId, x: Math.cos(angle) * 35, y: 0, z: Math.sin(angle) * 35, yaw: angle + Math.PI, vx: 0, vz: 0, health: 100, shield: 50, ready: false, alive: true, avatar: p.avatar || { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' }, ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane', lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0, nextStormDamageAt: 0 };
       compatible.players.set(player.id, player);
       socketPlayer.set(player.socketId, { matchId: compatible.id, playerId: player.id });
       io.sockets.sockets.get(player.socketId)?.join(compatible.id);
@@ -144,6 +144,7 @@ io.on('connection', socket => {
     const room = lobbyFor(socket);
     if (!room || room.adminId !== socket.id) return ack({ ok: false, error: 'Só o criador pode alterar o modo.' });
     if (!['normal', 'ranked'].includes(mode)) return ack({ ok: false, error: 'Modo inválido.' });
+    if ([...room.players.values()].some(player => player.ready)) return ack({ ok: false, error: 'O modo fica bloqueado depois de alguém ficar pronto.' });
     room.mode = mode; ack({ ok: true }); io.to(room.id).emit('room:update', roomSnapshot(room)); emitRooms();
   });
   socket.on('room:ready', (ready, ack = () => {}) => {
@@ -231,11 +232,9 @@ io.on('connection', socket => {
     const match = matches.get(socketPlayer.get(socket.id).matchId);
     match.structures.push(structure); io.to(match.id).emit('build:placed', structure);
   });
-  socket.on('resource:collect', type => {
-    const p = getPlayer(socket); if (!p || !['wood','stone','metal'].includes(type)) return;
-    p.resources[type] = Math.min(500, p.resources[type] + 25);
-    io.to(p.socketId).emit('resource:update', p.resources);
-  });
+  // Resource collection is intentionally server-owned. Never accept a client request
+  // that directly increments inventory; pickup entities and proximity validation
+  // are introduced with the world-pickup subsystem.
   socket.on('disconnect', () => {
     const room = lobbyFor(socket);
     if (room) leaveLobby(socket);
@@ -264,8 +263,13 @@ setInterval(() => {
     for (const p of match.players.values()) {
       if (!p.alive) continue;
       if (Math.hypot(p.x - match.zone.x, p.z - match.zone.z) > match.zone.radius) {
-        p.health = Math.max(0, p.health - 2);
-        if (!p.health) p.alive = false;
+        if (now >= p.nextStormDamageAt) {
+          p.health = Math.max(0, p.health - 2);
+          p.nextStormDamageAt = now + 1000;
+          if (!p.health) p.alive = false;
+        }
+      } else {
+        p.nextStormDamageAt = now;
       }
     }
     io.to(match.id).emit('world:state', snapshot(match));
