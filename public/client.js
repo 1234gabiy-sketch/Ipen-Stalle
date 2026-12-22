@@ -383,7 +383,7 @@ function makeHouse(h) {
   }
   box(g, trimMat, [door + .2, .18, .22], [0, doorHeight + .08, -halfD - .08]);
   const hinge = new THREE.Group();
-  hinge.position.set(-door / 2, .12, -halfD - .12);
+  hinge.position.set(-door / 2, 0, -halfD - .12);
   box(hinge, woodMat, [door, doorHeight, .2], [door / 2, doorHeight / 2, 0]);
   box(hinge, trimMat, [door - .16, .12, .035], [door / 2, doorHeight - .22, -.12]);
   const handle = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), metalMat);
