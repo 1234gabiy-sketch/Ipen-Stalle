@@ -60,14 +60,14 @@ function leaveLobby(socket) {
   emitRooms();
 }
 function roomSnapshot(room) {
-  return { ...publicRoom(room), adminId: room.adminId, players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, ready: p.ready })) };
+  return { ...publicRoom(room), adminId: room.adminId, players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, ready: p.ready, avatar: p.avatar })) };
 }
 function makeRoom(socket, name, visibility) {
   let roomCode;
   do { roomCode = code(); } while ([...rooms.values()].some(r => r.code === roomCode));
   const room = { id: randomUUID(), code: roomCode, mode: 'normal', visibility: visibility === 'private' ? 'private' : 'public', status: 'lobby', adminId: socket.id, players: new Map() };
   rooms.set(room.id, room);
-  room.players.set(socket.id, { id: socket.id, name, ready: false });
+  room.players.set(socket.id, { id: socket.id, name, ready: false, avatar: { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' } });
   socket.join(room.id);
   socketPlayer.set(socket.id, { roomId: room.id });
   emitRooms();
@@ -101,7 +101,7 @@ function snapshot(match) {
 function startRoom(room) {
   if (room.status !== 'lobby' || room.players.size < MIN_PLAYERS || ![...room.players.values()].every(p => p.ready)) return false;
   room.status = 'starting';
-  const party = [...room.players.values()].map(p => ({ id: p.id, name: p.name, socketId: p.id }));
+  const party = [...room.players.values()].map(p => ({ id: p.id, name: p.name, avatar: p.avatar, socketId: p.id }));
   // Queue the complete ready party. Matchmaking never creates bots.
   const queue = party.map(p => ({ ...p, mode: room.mode }));
   rooms.delete(room.id);
@@ -109,7 +109,7 @@ function startRoom(room) {
   if (compatible) {
     for (const p of queue) {
       const angle = (compatible.players.size / MAX_PLAYERS) * Math.PI * 2;
-      const player = { id: p.id, name: p.name, socketId: p.socketId, x: Math.cos(angle) * 35, y: 0, z: Math.sin(angle) * 35, yaw: angle + Math.PI, vx: 0, vz: 0, health: 100, shield: 50, ready: false, alive: true, avatar: { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' }, ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane', lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0 };
+      const player = { id: p.id, name: p.name, socketId: p.socketId, x: Math.cos(angle) * 35, y: 0, z: Math.sin(angle) * 35, yaw: angle + Math.PI, vx: 0, vz: 0, health: 100, shield: 50, ready: false, alive: true, avatar: p.avatar || { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' }, ammo: { cane: 24, duel: 48, umbrella: 8, clock: 3, candelabra: 80 }, weapon: 'cane', lastShot: 0, resources: { wood: 100, stone: 50, metal: 0 }, lastInput: 0 };
       compatible.players.set(player.id, player);
       socketPlayer.set(player.socketId, { matchId: compatible.id, playerId: player.id });
       io.sockets.sockets.get(player.socketId)?.join(compatible.id);
@@ -134,7 +134,7 @@ io.on('connection', socket => {
     if (lobbyFor(socket) || getPlayer(socket)) return ack({ ok: false, error: 'Já estás numa sala ou partida.' });
     const room = [...rooms.values()].find(r => r.code === String(payload.code || '').trim().toUpperCase() || r.id === payload.id);
     if (!room || room.status !== 'lobby' || room.players.size >= MAX_PLAYERS) return ack({ ok: false, error: 'Sala indisponível ou cheia.' });
-    room.players.set(socket.id, { id: socket.id, name: cleanName(payload.name), ready: false });
+    room.players.set(socket.id, { id: socket.id, name: cleanName(payload.name), ready: false, avatar: { skin: '#c58a63', outfit: '#283b5b', accessory: 'none' } });
     socket.join(room.id); socketPlayer.set(socket.id, { roomId: room.id });
     ack({ ok: true, room: roomSnapshot(room) });
     io.to(room.id).emit('room:update', roomSnapshot(room)); emitRooms();
@@ -179,8 +179,11 @@ io.on('connection', socket => {
     if (p.y === 0 && p.vy < 0) p.vy = 0;
   });
   socket.on('player:avatar', avatar => {
-    const p = getPlayer(socket); if (!p || !avatar || typeof avatar !== 'object') return;
-    p.avatar = { skin: /^#[0-9a-f]{6}$/i.test(avatar.skin) ? avatar.skin : '#c58a63', outfit: /^#[0-9a-f]{6}$/i.test(avatar.outfit) ? avatar.outfit : '#283b5b', accessory: ['none','hat','bowtie'].includes(avatar.accessory) ? avatar.accessory : 'none' };
+    if (!avatar || typeof avatar !== 'object') return;
+    const safeAvatar = { skin: /^#[0-9a-f]{6}$/i.test(avatar.skin) ? avatar.skin : '#c58a63', outfit: /^#[0-9a-f]{6}$/i.test(avatar.outfit) ? avatar.outfit : '#283b5b', accessory: ['none','hat','bowtie'].includes(avatar.accessory) ? avatar.accessory : 'none' };
+    const room = lobbyFor(socket);
+    if (room) { const member = room.players.get(socket.id); if (member) { member.avatar = safeAvatar; io.to(room.id).emit('room:update', roomSnapshot(room)); } return; }
+    const p = getPlayer(socket); if (p) p.avatar = safeAvatar;
   });
   socket.on('player:weapon', weapon => {
     const p = getPlayer(socket); if (p && Object.hasOwn(p.ammo, weapon)) p.weapon = weapon;
