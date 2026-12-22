@@ -565,15 +565,25 @@ function startGame(data) {
   inlandEdge.rotation.x=Math.PI/2; inlandEdge.position.y=-.25; scene.add(inlandEdge);
   const lake=new THREE.Group();
   const lakeSurface=new THREE.Mesh(new THREE.CircleGeometry(1,72),new THREE.MeshStandardMaterial({color:'#287f99',roughness:.2,metalness:.18,transparent:true,opacity:.93}));
-  lakeSurface.rotation.x=-Math.PI/2; lakeSurface.scale.set(205,1,145); lakeSurface.position.set(430,-.13,-300); lake.add(lakeSurface);
+  lakeSurface.rotation.x=-Math.PI/2; lakeSurface.scale.set(205,145,1); lakeSurface.position.set(430,-.13,-300); lake.add(lakeSurface);
   const lakeRim=new THREE.Mesh(new THREE.TorusGeometry(1,2.5,6,96),new THREE.MeshBasicMaterial({color:'#a6e2df',transparent:true,opacity:.65}));
   lakeRim.rotation.x=Math.PI/2; lakeRim.scale.set(205,145,1); lakeRim.position.set(430,-.04,-300); lake.add(lakeRim);
   scene.add(lake); scene.userData.lake=lake;
-  const riverMat=new THREE.MeshStandardMaterial({color:'#24778e',roughness:.24,metalness:.12,transparent:true,opacity:.92});
+  const riverMat=new THREE.MeshStandardMaterial({color:'#24778e',roughness:.24,metalness:.12,transparent:true,opacity:.92,side:THREE.DoubleSide});
   const riverPoints=[new THREE.Vector3(-1250,-.12,360),new THREE.Vector3(-900,-.12,300),new THREE.Vector3(-560,-.12,370),new THREE.Vector3(-240,-.12,280),new THREE.Vector3(40,-.12,340),new THREE.Vector3(320,-.12,260)];
   const riverCurve=new THREE.CatmullRomCurve3(riverPoints);
-  const river=new THREE.Mesh(new THREE.TubeGeometry(riverCurve,70,23,10,false),riverMat);
-  scene.add(river);
+  const riverVertices=[],riverIndices=[],riverSegments=100;
+  for(let i=0;i<=riverSegments;i++){
+    const u=i/riverSegments,point=riverCurve.getPointAt(u),tangent=riverCurve.getTangentAt(u);
+    const length=Math.hypot(tangent.x,tangent.z)||1;
+    const nx=-tangent.z/length,nz=tangent.x/length;
+    riverVertices.push(point.x+nx*23,-.115,point.z+nz*23,point.x-nx*23,-.115,point.z-nz*23);
+    if(i<riverSegments){const a=i*2,b=a+1,cc=a+2,d=a+3;riverIndices.push(a,b,cc,b,d,cc);}
+  }
+  const riverGeometry=new THREE.BufferGeometry();
+  riverGeometry.setAttribute('position',new THREE.Float32BufferAttribute(riverVertices,3));
+  riverGeometry.setIndex(riverIndices);riverGeometry.computeVertexNormals();
+  const river=new THREE.Mesh(riverGeometry,riverMat);scene.add(river);
   const bridge=new THREE.Group();
   const bridgeWood=new THREE.MeshStandardMaterial({color:'#76573b',roughness:.9});
   box(bridge,bridgeWood,[92,1.2,14],[0,.2,0]);
@@ -646,6 +656,8 @@ function updateHud(p){
   $('health').textContent='♥ '+p.health+'　◆ '+p.shield;
   $('resources').textContent='MADEIRA '+(p.resources?.wood??0)+' · PEDRA '+(p.resources?.stone??0)+' · METAL '+(p.resources?.metal??0);
   $('weapon-label').textContent=WEAPON_NAMES[p.weapon]||'PUNHOS';
+  $('kills-label').textContent='KILLS '+(p.kills??0);
+  $('rank-label').textContent=currentMode==='ranked'?'RANQUEADA · '+rankTitle(p.rankedPoints||0)+' · '+(p.rankedPoints||0)+' RP':'MODO NORMAL';
   const ammo=p.weapon==='fists'?'SEM MUNIÇÃO':((p.ammo?.[p.weapon]??0)+' '+(AMMO_NAMES[p.weapon]||''));
   $('ammo-label').textContent=ammo.toUpperCase();
   if(p.isDropping){$('drop-banner').classList.remove('hidden');$('drop-banner').textContent=p.boardDeployed?'PRANCHA DE POUSO ATIVADA':'SALTA DO HELICÓPTERO';}
