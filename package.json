@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js && node --input-type=module --check < public/client.js"
+    "check": "node --check server.js && node --input-type=module --check < public/client.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"
