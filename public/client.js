@@ -414,12 +414,12 @@ function makeHouse(h) {
         box(g, glassMat, [.16, 1.55, .28], [x, y, -halfD - .08]);
         box(g, glassMat, [.16, 1.55, .28], [x, y, halfD + .08]);
       }
-      for (let z = -halfD + 3; z < halfD - 1; z += 4.5) {
+      for (let z = -halfD + 3; z < halfD - 1; z += 8) {
         box(g, glassMat, [.28, 1.55, .16], [-halfW - .08, y, z]);
         box(g, glassMat, [.28, 1.55, .16], [halfW + .08, y, z]);
       }
     }
-    for (let y = 3.2; y < height; y += 3.4) {
+    for (let y = 3.2; y < height; y += 4.8) {
       box(g, trimMat, [w + .4, .16, d + .4], [0, y, 0]);
     }
     if (type === 'tower') {
