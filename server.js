@@ -681,6 +681,7 @@ setInterval(() => {
     for (const p of match.players.values()) {
       if (!p.alive) continue;
       updateDropPhysics(match, p, now);
+      if (!p.alive) continue;
       if (p.vehicleId) {
         const bike = match.bikes.find(v => v.id === p.vehicleId);
         if (bike) { bike.x = p.x; bike.z = p.z; bike.yaw = p.yaw; }
