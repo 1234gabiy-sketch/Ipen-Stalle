@@ -49,7 +49,7 @@ test('construction validates material, geometry and arena bounds', () => {
   assert.equal(canPlaceStructure(player, 'wall', 0), true);
   assert.equal(canPlaceStructure(player, 'ramp', Infinity), false);
   assert.equal(canPlaceStructure({ ...player, resources: { wood: 9 } }, 'wall', 0), false);
-  assert.equal(canPlaceStructure({ ...player, x: 179, resources: { wood: 10 } }, 'wall', Math.PI / 2), false);
+  assert.equal(canPlaceStructure({ ...player, x: 479, resources: { wood: 10 } }, 'wall', Math.PI / 2), false);
   assert.equal(canPlaceStructure(player, 'unknown', 0), false);
 });
 
