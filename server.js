@@ -308,6 +308,10 @@ function finishIfNeeded(match) {
   if (alive.length <= 1) {
     match.ended = true;
     const winner = alive[0] || null;
+    if (!match.resultsRecorded) {
+      match.resultsRecorded = true;
+      recordMatchResults(match, winner);
+    }
     io.to(match.id).emit('match:ended', {
       winnerId: winner?.id || null,
       winner: winner?.name || null
