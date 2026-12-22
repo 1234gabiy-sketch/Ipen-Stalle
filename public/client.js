@@ -370,7 +370,7 @@ function makeHouse(h) {
   const trimMat = new THREE.MeshStandardMaterial({ color: '#6b4a32', roughness: .72 });
   const glassMat = new THREE.MeshStandardMaterial({ color: '#83b8c5', emissive: '#24505a', emissiveIntensity: .28, roughness: .16, metalness: .22 });
   const metalMat = new THREE.MeshStandardMaterial({ color: '#89979a', metalness: .72, roughness: .3 });
-  box(g, trimMat, [w - .7, .24, d - .7], [0, .05, 0]);
+  box(g, trimMat, [w - .7, .24, d - .7], [0, -.11, 0]);
   box(g, wallMat, [t, height, d], [-halfW, height / 2, 0]);
   box(g, wallMat, [t, height, d], [halfW, height / 2, 0]);
   box(g, wallMat, [w, height, t], [0, height / 2, halfD]);
@@ -410,7 +410,7 @@ function makeHouse(h) {
   } else {
     box(g, roofMat, [w + 1.4, .45, d + 1.4], [0, height + .24, 0]);
     for (let y = 3.5; y < height - 1; y += 3.4) {
-      for (let x = -halfW + 3; x < halfW - 1; x += 4.5) {
+      for (let x = -halfW + 3; x < halfW - 1; x += 8) {
         box(g, glassMat, [.16, 1.55, .28], [x, y, -halfD - .08]);
         box(g, glassMat, [.16, 1.55, .28], [x, y, halfD + .08]);
       }
