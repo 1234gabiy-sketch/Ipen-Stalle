@@ -72,6 +72,14 @@ A interface adapta-se a ecrãs táteis, com joystick virtual e botões contextua
 
 Para produção: separar API/lobby e game hosts, colocar Redis e PostgreSQL geridos, executar hosts em regiões próximas dos jogadores, adicionar métricas (tick time, RTT, packet loss, players per room), tracing, logs estruturados, health/readiness probes e testes de carga. Nunca depender de memória local do processo para filas ou estado que precise de sobreviver a reinícios.
 
+## Implementado nesta fase
+
+- Estado inicial de jogador partilhado entre criação de partidas e entrada numa partida em curso, incluindo posição vertical e velocidade vertical.
+- Recolha de 30 pickups por partida (madeira, pedra e metal), com identificador emitido pelo servidor e validação de proximidade de 3 metros. O cliente só pede a recolha; nunca escolhe a quantidade.
+- Construção limitada a parede/rampa, custo de madeira, limites do mapa e intervalo mínimo entre colocações.
+- Inputs de movimento normalizados no servidor; a direção de disparo é comparada com a orientação mais recente aceite.
+- HUD de recursos e controlo tátil para recolha.
+
 ## Testes de aceitação
 
 - 2+ clientes reais entram e jogam sem bots.
