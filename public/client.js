@@ -561,9 +561,8 @@ function createZoneVisual() {
 }
 function applyRenderQuality() {
   if (!renderer) return;
-  const ratioByQuality = { low: .78, medium: 1, high: 1.35 };
   const maxDeviceRatio = settings.quality === 'high' ? 1.5 : settings.quality === 'medium' ? 1.05 : .82;
-  renderStats.basePixelRatio = Math.min(window.devicePixelRatio || 1, maxDeviceRatio) * ratioByQuality[settings.quality];
+  renderStats.basePixelRatio = Math.min(window.devicePixelRatio || 1, maxDeviceRatio);
   renderStats.currentPixelRatio = Math.min(renderStats.currentPixelRatio || renderStats.basePixelRatio, renderStats.basePixelRatio);
   renderer.setPixelRatio(renderStats.currentPixelRatio);
   renderer.setSize(innerWidth, innerHeight, false);
@@ -803,21 +802,22 @@ function addStructure(s){
   group.position.set(s.x,0,s.z);group.rotation.y=s.yaw;scene.add(group);structures.set(s.id,group);
 }
 function build(type){ack('build:place',{type,yaw}).then(result=>{if(!result?.ok)toast(result?.error||'Não foi possível construir');else toast(type==='wall'?'Parede construída':'Rampa construída');});}
-function toggleNearbyDoor(){
-  if(!localState)return;
-  let nearest=null,best=8;
+function findNearbyDoor(maxDistance=8){
+  if(!localState)return null;
+  let nearest=null,best=maxDistance;
   for(const [id,group] of buildingMeshes){
-    const h=group.userData;
-    const data=group.position;
-    const width=h.doorWidth||5;
-    const depth=h.buildingDepth||30;
+    const h=group.userData,data=group.position;
     const dx=Math.abs(localState.x-data.x);
-    const dz=Math.abs(localState.z-(data.z-depth/2));
+    const dz=Math.abs(localState.z-(data.z-(h.buildingDepth||30)/2));
     const distance=Math.hypot(dx,Math.max(0,dz-1.6));
-    if(dx<=width/2+3.5&&dz<=7&&distance<best){best=distance;nearest=id;}
+    if(dx<=(h.doorWidth||5)/2+3.5&&dz<=7&&distance<best){best=distance;nearest=id;}
   }
+  return nearest?{id:nearest,distance:best}:null;
+}
+function toggleNearbyDoor(){
+  const nearest=findNearbyDoor(8);
   if(!nearest){toast('Aproxima-te de uma porta');return;}
-  ack('door:toggle',{id:nearest}).then(result=>{if(!result?.ok)toast(result?.error||'Porta indisponível');else toast(result.doorOpen?'Porta aberta':'Porta fechada');});
+  ack('door:toggle',{id:nearest.id}).then(result=>{if(!result?.ok)toast(result?.error||'Porta indisponível');else toast(result.doorOpen?'Porta aberta':'Porta fechada');});
 }
 function fire(){
   if(!gameActive||resultShown||!camera)return;
@@ -860,6 +860,34 @@ function openNearbyChest(){
   for(const[id,g]of chestMeshes){if(g.userData.opened)continue;const d=Math.hypot(me.x-g.position.x,me.z-g.position.z);if(d<best){best=d;nearest=id;}}
   if(!nearest){toast('Aproxima-te de um baú fechado');return;}
   lastLoot=now;ack('loot:open',{id:nearest}).then(r=>{if(r?.ok)toast('Encontraste '+(WEAPON_NAMES[r.weapon]||r.weapon)+' e '+r.ammo+' munições!');else toast(r?.error||'Baú indisponível');});
+}
+function activateNearby(){
+  if(!localState)return;
+  if(localState.vehicleId){toggleVehicle();return;}
+  const options=[];
+  for(const [id,chest] of chestMeshes){
+    if(chest.userData.opened)continue;
+    const distance=Math.hypot(localState.x-chest.position.x,localState.z-chest.position.z);
+    if(distance<=6)options.push({type:'chest',id,distance});
+  }
+  for(const [id,pickup] of pickupMeshes){
+    const distance=Math.hypot(localState.x-pickup.position.x,localState.z-pickup.position.z);
+    if(distance<=3.5)options.push({type:'pickup',id,distance});
+  }
+  for(const [id,bike] of bikeMeshes){
+    if(bike.userData.riderId)continue;
+    const distance=Math.hypot(localState.x-bike.position.x,localState.z-bike.position.z);
+    if(distance<=5.5)options.push({type:'vehicle',id,distance});
+  }
+  const door=findNearbyDoor(8);
+  if(door)options.push({type:'door',id:door.id,distance:door.distance});
+  options.sort((a,b)=>a.distance-b.distance);
+  const target=options[0];
+  if(!target){toast('Nada para ativar por perto');return;}
+  if(target.type==='chest')openNearbyChest();
+  else if(target.type==='pickup')collectNearbyPickup();
+  else if(target.type==='vehicle')toggleVehicle();
+  else toggleNearbyDoor();
 }
 function toggleVehicle(){
   ack('vehicle:toggle',{}).then(r=>{if(r?.ok)toast(r.mounted?'Moto ligada — acelera!':'Saíste da moto');else toast(r?.error||'Moto indisponível');});
@@ -937,18 +965,84 @@ function animate(){
   renderer.render(scene,camera);
 }
 function setupMobile(){
-  let active=false,origin={x:0,y:0};const zone=$('stick-zone'),stick=$('stick');
-  zone.addEventListener('pointerdown',e=>{if(!gameActive)return;active=true;origin={x:e.clientX,y:e.clientY};zone.setPointerCapture(e.pointerId);});
-  zone.addEventListener('pointermove',e=>{if(!active)return;const dx=Math.max(-38,Math.min(38,e.clientX-origin.x)),dy=Math.max(-38,Math.min(38,e.clientY-origin.y));stick.style.transform='translate('+dx+'px,'+dy+'px)';['KeyW','KeyS','KeyA','KeyD'].forEach(k=>keys.delete(k));if(dy<-10)keys.add('KeyW');if(dy>10)keys.add('KeyS');if(dx<-10)keys.add('KeyA');if(dx>10)keys.add('KeyD');});
-  const stop=()=>{active=false;stick.style.transform='';['KeyW','KeyS','KeyA','KeyD'].forEach(k=>keys.delete(k));};
-  zone.addEventListener('pointerup',stop);zone.addEventListener('pointercancel',stop);
-  document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('pointerdown',e=>{
+  let moving=false,moveOrigin={x:0,y:0},lookPointer=null,lookX=0,lookY=0;
+  let fireTimer=null,buildTimer=null,buildLongPressed=false;
+  const zone=$('stick-zone'),stick=$('stick'),world=$('world');
+  const movementKeys=['KeyW','KeyS','KeyA','KeyD'];
+  zone.addEventListener('pointerdown',e=>{
+    if(!gameActive)return;
+    moving=true;moveOrigin={x:e.clientX,y:e.clientY};
+    zone.setPointerCapture(e.pointerId);
+  });
+  zone.addEventListener('pointermove',e=>{
+    if(!moving)return;
+    const dx=Math.max(-42,Math.min(42,e.clientX-moveOrigin.x));
+    const dy=Math.max(-42,Math.min(42,e.clientY-moveOrigin.y));
+    stick.style.transform='translate('+dx+'px,'+dy+'px)';
+    movementKeys.forEach(k=>keys.delete(k));
+    if(dy<-10)keys.add('KeyW');if(dy>10)keys.add('KeyS');
+    if(dx<-10)keys.add('KeyA');if(dx>10)keys.add('KeyD');
+  });
+  const stopMove=()=>{
+    moving=false;stick.style.transform='';
+    movementKeys.forEach(k=>keys.delete(k));
+  };
+  zone.addEventListener('pointerup',stopMove);
+  zone.addEventListener('pointercancel',stopMove);
+  world.addEventListener('pointerdown',e=>{
+    if(!gameActive||!mobileDevice||e.clientX<innerWidth*.32)return;
+    lookPointer=e.pointerId;lookX=e.clientX;lookY=e.clientY;
+    world.setPointerCapture(e.pointerId);
+  });
+  world.addEventListener('pointermove',e=>{
+    if(lookPointer!==e.pointerId)return;
+    const dx=e.clientX-lookX,dy=e.clientY-lookY;
+    lookX=e.clientX;lookY=e.clientY;
+    yaw-=dx*.0042;
+    pitch=Math.max(-.7,Math.min(.7,pitch-dy*.0034));
+  });
+  const stopLook=e=>{if(lookPointer===e.pointerId)lookPointer=null;};
+  world.addEventListener('pointerup',stopLook);
+  world.addEventListener('pointercancel',stopLook);
+
+  const fireButton=document.querySelector('[data-action=fire]');
+  fireButton.addEventListener('pointerdown',e=>{
+    if(!gameActive)return;e.preventDefault();fire();
+    fireTimer=setInterval(()=>{if(gameActive&&!resultShown)fire();},130);
+  });
+  const stopFire=()=>{if(fireTimer){clearInterval(fireTimer);fireTimer=null;}};
+  fireButton.addEventListener('pointerup',stopFire);
+  fireButton.addEventListener('pointercancel',stopFire);
+  fireButton.addEventListener('pointerleave',stopFire);
+
+  const buildButton=document.querySelector('[data-action=build]');
+  const buildLabel=$('build-type');
+  buildButton.addEventListener('pointerdown',e=>{
     if(!gameActive)return;e.preventDefault();
-    const a=b.dataset.action;
-    if(a==='fire')fire();if(a==='jump')keys.add('Space');if(a==='wall')build('wall');if(a==='ramp')build('ramp');
-    if(a==='collect')collectNearbyPickup();if(a==='loot')openNearbyChest();if(a==='vehicle')toggleVehicle();if(a==='door')toggleNearbyDoor();
-  }));
-  document.querySelector('[data-action=jump]').addEventListener('pointerup',()=>keys.delete('Space'));
+    buildLongPressed=false;
+    buildTimer=setTimeout(()=>{
+      mobileBuildType=mobileBuildType==='wall'?'ramp':'wall';
+      buildLabel.textContent=mobileBuildType==='wall'?'PAREDE':'RAMPA';
+      buildLongPressed=true;
+      toast('Construção selecionada: '+(mobileBuildType==='wall'?'parede':'rampa'));
+    },520);
+  });
+  const stopBuild=()=>{
+    if(buildTimer){clearTimeout(buildTimer);buildTimer=null;}
+    if(gameActive&&!buildLongPressed)build(mobileBuildType);
+  };
+  buildButton.addEventListener('pointerup',stopBuild);
+  buildButton.addEventListener('pointercancel',()=>{if(buildTimer)clearTimeout(buildTimer);buildTimer=null;});
+
+  const activateButton=document.querySelector('[data-action=activate]');
+  activateButton.addEventListener('pointerdown',e=>{
+    if(!gameActive)return;e.preventDefault();activateNearby();
+  });
+  const jumpButton=document.querySelector('[data-action=jump]');
+  jumpButton.addEventListener('pointerdown',e=>{if(!gameActive)return;e.preventDefault();keys.add('Space');});
+  const stopJump=()=>keys.delete('Space');
+  jumpButton.addEventListener('pointerup',stopJump);
+  jumpButton.addEventListener('pointercancel',stopJump);
 }
 function onKeyDown(e){
   if(!gameActive)return;
