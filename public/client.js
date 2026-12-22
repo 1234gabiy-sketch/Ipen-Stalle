@@ -105,7 +105,7 @@ function showEndScreen(kind, subtitle) {
   $('result-title').textContent = kind === 'victory' ? 'VITÓRIA' : 'ELIMINADO';
   $('result-subtitle').textContent = subtitle || (kind === 'victory' ? 'A sociedade recordará o teu nome.' : 'A próxima partida espera por ti.');
   const entry = players.get(selfId);
-  if (entry) entry.status = kind === 'victory' ? 'victory' : 'dead';
+  if (entry) { entry.status = kind === 'victory' ? 'victory' : 'dead'; entry.group.userData.status = entry.status; }
 }
 $('play-again').onclick = async () => {
   const result = await ack('match:requeue', {});
@@ -387,7 +387,7 @@ function startGame(data) {
     const crown=new THREE.Mesh(new THREE.ConeGeometry(2+Math.random()*1.5,5+Math.random()*4,7),new THREE.MeshStandardMaterial({color:i%2?'#3e6342':'#526c45'}));
     crown.position.set(x,h+2,z); scene.add(crown);
   }
-  structures.clear(); pickupMeshes.clear(); buildingMeshes.clear(); chestMeshes.clear(); bikeMeshes.clear(); projectiles=[]; effects=[];
+  players.clear(); structures.clear(); pickupMeshes.clear(); buildingMeshes.clear(); chestMeshes.clear(); bikeMeshes.clear(); projectiles=[]; effects=[]; localState=null; helicopter=null;
   if(Array.isArray(data.buildings)) data.buildings.forEach(makeHouse);
   if(Array.isArray(data.chests)) data.chests.forEach(makeChest);
   if(Array.isArray(data.bikes)) data.bikes.forEach(createBike);
@@ -529,7 +529,7 @@ function animate(){
   }
   for(const[id,entry]of players){
     const p=entry.target,g=entry.group;
-    const drawY=p.y+(p.vehicleId?.35:0);
+    const drawY=p.y+(p.vehicleId ? .35 : 0);
     g.position.lerp(new THREE.Vector3(p.x,drawY,p.z),.36);
     g.rotation.y=p.yaw;
     if(p.boardDeployed&&p.isDropping&&!g.userData.boardMesh){g.userData.boardMesh=makeBoard();g.add(g.userData.boardMesh);}
