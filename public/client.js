@@ -167,7 +167,11 @@ $('exit-match').onclick = leaveMatchToMenu;
 
 function box(parent, material, size, pos) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
-  mesh.position.set(...pos); parent.add(mesh); return mesh;
+  mesh.position.set(...pos);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
 function makeWeaponModel(name) {
   if (!name || name === 'fists') return null;
