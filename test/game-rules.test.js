@@ -6,6 +6,7 @@ const {
   MAX_PLAYERS,
   makePlayerState,
   normaliseInput,
+  movementVelocity,
   canCollectPickup,
   canPlaceStructure
 } = require('../lib/game-rules');
@@ -48,4 +49,20 @@ test('construction validates material, geometry and arena bounds', () => {
   assert.equal(canPlaceStructure({ ...player, resources: { wood: 9 } }, 'wall', 0), false);
   assert.equal(canPlaceStructure({ ...player, x: 179, resources: { wood: 10 } }, 'wall', Math.PI / 2), false);
   assert.equal(canPlaceStructure(player, 'unknown', 0), false);
+});
+
+test('forward movement follows the avatar front at every camera heading', () => {
+  const north = movementVelocity({ forward: 1, strafe: 0, yaw: 0 }, 5.2);
+  assert.ok(Math.abs(north.vx) < 1e-10);
+  assert.ok(Math.abs(north.vz + 5.2) < 1e-10);
+
+  const east = movementVelocity({ forward: 1, strafe: 0, yaw: Math.PI / 2 }, 5.2);
+  assert.ok(Math.abs(east.vx + 5.2) < 1e-10);
+  assert.ok(Math.abs(east.vz) < 1e-10);
+});
+
+test('strafe-right remains camera-relative after reversing forward', () => {
+  const right = movementVelocity({ forward: 0, strafe: 1, yaw: 0 }, 5.2);
+  assert.ok(Math.abs(right.vx - 5.2) < 1e-10);
+  assert.ok(Math.abs(right.vz) < 1e-10);
 });

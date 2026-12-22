@@ -4,7 +4,7 @@ const express = require('express');
 const http = require('node:http');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { Server } = require('socket.io');
-const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure } = require('./lib/game-rules');
+const { MAX_PLAYERS, WORLD_LIMIT, makePlayerState, normaliseInput, canCollectPickup, canPlaceStructure, movementVelocity } = require('./lib/game-rules');
 
 const app = express();
 const server = http.createServer(app);
@@ -170,12 +170,11 @@ io.on('connection', socket => {
     p.lastInput = now;
     const safeInput = normaliseInput(input, p.yaw);
     const speed = safeInput.sprint ? 8.5 : 5.2;
-    const length = Math.hypot(safeInput.forward, safeInput.strafe) || 1;
-    const f = safeInput.forward / length, s = safeInput.strafe / length;
     const yaw = safeInput.yaw;
     p.yaw = yaw;
-    p.vx = (Math.sin(yaw) * f + Math.cos(yaw) * s) * speed;
-    p.vz = (Math.cos(yaw) * f - Math.sin(yaw) * s) * speed;
+    const velocity = movementVelocity(safeInput, speed);
+    p.vx = velocity.vx;
+    p.vz = velocity.vz;
     p.x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.x + p.vx / TICK_RATE));
     p.z = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.z + p.vz / TICK_RATE));
     if (safeInput.jump && p.y <= 0.001) p.vy = 6.5;
